@@ -45,7 +45,7 @@ jobs:
           path: The-Bell-Room-Windows-x64.zip
 
   build-macos:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
