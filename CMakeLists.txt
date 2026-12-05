@@ -86,9 +86,10 @@ endif()
 
 # Main Plugin Target
 juce_add_plugin(BellRoomPlugin
-    COMPANY_NAME "BellRoom"
+    COMPANY_NAME "mtyas"
+    COMPANY_WEBSITE "https://mtyas.com"
     PRODUCT_NAME "The Bell Room"
-    PLUGIN_MANUFACTURER_CODE Blrm
+    PLUGIN_MANUFACTURER_CODE Mtya
     PLUGIN_CODE Blrm
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
@@ -150,7 +151,9 @@ target_link_libraries(BellRoomPlugin
 # CLAP Instrument Extension
 clap_juce_extensions_plugin(
     TARGET BellRoomPlugin
-    CLAP_ID "com.bellroom.bellroom"
+    CLAP_ID "com.mtyas.the-bell-room"
+    CLAP_MANUAL_URL "https://github.com/mtyas/the-bell-room"
+    CLAP_SUPPORT_URL "https://mtyas.com"
     CLAP_FEATURES instrument synthesizer
     CLAP_PROCESS_EVENTS_RESOLUTION_SAMPLES 64
 )

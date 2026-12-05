@@ -130,6 +130,16 @@ BellRoomAudioProcessorEditor::BellRoomAudioProcessorEditor(BellRoomAudioProcesso
         {
             processorRef.triggerPanic();
             completion({});
+        })
+        .withNativeFunction("openExternalUrl", [](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion)
+        {
+            if (args.size() >= 1)
+            {
+                const juce::String urlStr = args[0].toString();
+                if (urlStr.startsWith("https://"))
+                    juce::URL(urlStr).launchInDefaultBrowser();
+            }
+            completion({});
         });
 
     webView = std::make_unique<juce::WebBrowserComponent>(options);

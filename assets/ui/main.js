@@ -351,20 +351,36 @@ try {
 // Page Tabs
 const tabStage = document.getElementById('tabStage');
 const tabForge = document.getElementById('tabForge');
+const tabAbout = document.getElementById('tabAbout');
 const pageStage = document.getElementById('pageStage');
 const pageForge = document.getElementById('pageForge');
+const pageAbout = document.getElementById('pageAbout');
 
 function showPage(which) {
   const isStage = which === 'stage';
+  const isForge = which === 'forge';
+  const isAbout = which === 'about';
   tabStage.classList.toggle('active', isStage);
-  tabForge.classList.toggle('active', !isStage);
+  tabForge.classList.toggle('active', isForge);
+  tabAbout.classList.toggle('active', isAbout);
   pageStage.classList.toggle('active', isStage);
-  pageForge.classList.toggle('active', !isStage);
+  pageForge.classList.toggle('active', isForge);
+  pageAbout.classList.toggle('active', isAbout);
   if (isStage) setTimeout(() => room?.resize(), 20);
-  else { drawPartials(); drawMicRoom(); }
+  else if (isForge) { drawPartials(); drawMicRoom(); }
 }
 tabStage.onclick = () => showPage('stage');
 tabForge.onclick = () => showPage('forge');
+tabAbout.onclick = () => showPage('about');
+
+document.querySelectorAll('[data-url]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const url = btn.dataset.url;
+    if (!url) return;
+    if (hasJuce) invokeNative('openExternalUrl', url);
+    else window.open(url, '_blank', 'noopener,noreferrer');
+  });
+});
 
 // Audition Keyboard on Bell Forge Page
 const auditionKeys = document.getElementById('auditionKeys');
@@ -772,11 +788,38 @@ if (hasJuce) {
     state.currentPreset = init.currentPreset || 0;
     presetSelect.value = String(state.currentPreset);
   }
+  if (!init || !init.presets) {
+    presetSelect.innerHTML = '<option value="0">Classic Bell Room (Vel Shake)</option>';
+  }
   if (init && init.params) {
     applyAllParams(init.params);
   } else {
     drawPartials();
     drawMicRoom();
     updateBellLabels();
+  }
+
+  // Optional URL query params for deterministic preview/screenshot capture
+  const qp = new URLSearchParams(window.location.search);
+  const reqPage = qp.get('page');
+  if (reqPage === 'forge' || reqPage === 'about' || reqPage === 'stage') {
+    showPage(reqPage);
+  }
+  if (qp.get('demo') === '1') {
+    document.getElementById('modBar').style.width = '64%';
+    document.getElementById('atBar').style.width = '42%';
+    document.getElementById('voiceCount').textContent = '3';
+    document.getElementById('meterL').style.width = '58%';
+    document.getElementById('meterR').style.width = '54%';
+    setTimeout(() => {
+      if (!room) return;
+      room.grab(1, 0);
+      room.grab(6, 1);
+      room.strike(1, 0.95);
+      room.strike(6, 0.90);
+      room.move(1, 24, -10, 14, 0);
+      room.move(6, -22, 8, -12, 0);
+      room.animate(performance.now());
+    }, 1200);
   }
 })();

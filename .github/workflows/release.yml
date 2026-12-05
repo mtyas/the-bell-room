@@ -36,6 +36,8 @@ jobs:
           Copy-Item "scripts\install_plugins.ps1" "$stage\scripts\" -Force
           Copy-Item "README.md" "$stage\" -Force
           Copy-Item "LICENSE" "$stage\" -Force
+          New-Item -ItemType Directory -Force -Path "$stage\docs" | Out-Null
+          Copy-Item "docs\USER_GUIDE.md" "$stage\docs\" -Force
           Compress-Archive -Path "$stage\*" -DestinationPath "The-Bell-Room-Windows-x64.zip" -Force
 
       - name: Upload Windows Artifact
@@ -70,6 +72,8 @@ jobs:
           chmod +x release_mac/install_macos.sh
           cp README.md release_mac/
           cp LICENSE release_mac/
+          mkdir -p release_mac/docs
+          cp docs/USER_GUIDE.md release_mac/docs/
           codesign --force --deep --sign - "release_mac/The Bell Room.clap"
           codesign --force --deep --sign - "release_mac/The Bell Room.vst3"
           codesign --force --deep --sign - "release_mac/The Bell Room.component"

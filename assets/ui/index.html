@@ -13,7 +13,7 @@
     <div class="brand-group">
       <div class="brand-emblem">🔔</div>
       <div>
-        <div class="brand-title">The Bell Room <span class="format-badge">CLAP · VST3</span></div>
+        <div class="brand-title">The Bell Room <span class="sig-tag">by mtyas</span> <span class="format-badge">CLAP · VST3 · AU</span></div>
         <div class="brand-sub" id="statusText">3D Studio Ready</div>
       </div>
     </div>
@@ -21,6 +21,7 @@
     <nav class="page-tabs" role="tablist" aria-label="Workspace Views">
       <button id="tabStage" class="page-tab active" role="tab" aria-selected="true">Stage</button>
       <button id="tabForge" class="page-tab" role="tab" aria-selected="false">Bell Forge</button>
+      <button id="tabAbout" class="page-tab" role="tab" aria-selected="false">About</button>
     </nav>
 
     <div class="preset-bar">
@@ -212,7 +213,7 @@
         </div>
 
         <div class="partial-canvas-wrap">
-          <canvas id="partialCanvas" width="480" height="118"></canvas>
+          <canvas id="partialCanvas" width="480" height="96"></canvas>
         </div>
 
         <div class="knob-grid-5">
@@ -331,6 +332,90 @@
       <div class="audition-label">AUDITION</div>
       <div id="auditionKeys" class="audition-keys"></div>
       <button id="auditionShakeBtn" class="gold-btn">Hold &amp; Shake C5</button>
+    </div>
+  </section>
+
+  <!-- PAGE 3: ABOUT (mtyas signature, bio & links) -->
+  <section id="pageAbout" class="workspace-page">
+    <div class="about-shell">
+      <div class="about-hero">
+        <div class="about-crest">🔔</div>
+        <div>
+          <div class="about-eyebrow">CLAP · VST3 · AU · STANDALONE INSTRUMENT</div>
+          <h1>The Bell Room <span class="about-ver">v1.0.0</span></h1>
+          <p class="about-signed">Crafted &amp; signed by <strong>Matthew Tyas</strong> <span class="sig-pill">mtyas</span></p>
+        </div>
+      </div>
+
+      <div class="about-grid">
+        <div class="forge-card about-card">
+          <div class="card-head">
+            <h2>About the Creator</h2>
+            <span class="card-sub">Musician · Sound Designer · Instrument Maker</span>
+          </div>
+          <p class="about-copy">
+            Hi, I’m <strong>Matthew Tyas (mtyas)</strong> — a musician, composer, and independent audio developer creating tactile, expressive virtual instruments and playful 3D sonic spaces.
+          </p>
+          <p class="about-copy">
+            <strong>The Bell Room</strong> started as an interactive 3D web bell-ringing room and grew into a full hybrid physical-modal &amp; sampled instrument plugin featuring velocity, mod-wheel, and polyphonic-aftertouch shaking algorithms, swinging-bell Doppler motion, and 3D virtual microphone room acoustics.
+          </p>
+          <div class="about-signoff">
+            <span>Signed:</span> <strong>mtyas</strong> · <span>com.mtyas.the-bell-room</span>
+          </div>
+        </div>
+
+        <div class="forge-card about-card">
+          <div class="card-head">
+            <h2>Links &amp; Support</h2>
+            <span class="card-sub">Visit, explore more instruments, or buy a coffee</span>
+          </div>
+          <div class="about-links">
+            <button class="link-card" data-url="https://mtyas.com">
+              <div class="link-icon">🌐</div>
+              <div class="link-body">
+                <strong>mtyas.com</strong>
+                <span>Official website, music, plugins &amp; sonic experiments</span>
+              </div>
+              <span class="link-arrow">↗</span>
+            </button>
+
+            <button class="link-card kofi" data-url="https://ko-fi.com/mtyas">
+              <div class="link-icon">☕</div>
+              <div class="link-body">
+                <strong>Support me on Ko-fi (ko-fi.com/mtyas)</strong>
+                <span>If you enjoy The Bell Room, a coffee helps fund future free &amp; open-source plugins</span>
+              </div>
+              <span class="link-arrow">↗</span>
+            </button>
+
+            <button class="link-card" data-url="https://github.com/mtyas/the-bell-room">
+              <div class="link-icon">📦</div>
+              <div class="link-body">
+                <strong>github.com/mtyas/the-bell-room</strong>
+                <span>Source code, documentation, issue tracker &amp; Windows/macOS releases</span>
+              </div>
+              <span class="link-arrow">↗</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="forge-card about-card wide-card">
+          <div class="card-head">
+            <h2>Engine Architecture &amp; Open-Source Credits</h2>
+            <span class="card-sub">AGPLv3 · Cross-platform Windows &amp; macOS</span>
+          </div>
+          <div class="credits-grid">
+            <div>
+              <strong>Sound &amp; Physics Engine</strong>
+              <p>18 embedded 48 kHz multi-velocity bell samples + 12-partial stereo modal resonators, 5 shaking algorithms (with 2nd-order pendulum clapper physics), coupled Doppler vibrato/tremolo, and 6-wall image-source virtual mic acoustics feeding an 8-channel Hadamard FDN &amp; octave shimmer.</p>
+            </div>
+            <div>
+              <strong>Frameworks &amp; Bundled Assets</strong>
+              <p>Built with <strong>JUCE 8</strong> (AGPLv3), <strong>clap-juce-extensions</strong> &amp; <strong>CLAP</strong> (MIT), <strong>Three.js</strong> &amp; <strong>WebXR Input Profiles</strong> (MIT), and Poly Haven oak wood &amp; studio HDRI textures (CC0).</p>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   </section>
 </div>

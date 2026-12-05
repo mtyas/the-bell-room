@@ -548,8 +548,8 @@ int main()
             const uint32_t pluginCount = factory->get_plugin_count(factory);
             require(pluginCount >= 1, "CLAP factory reports >= 1 plugin");
             const clap_plugin_descriptor_t* desc = factory->get_plugin_descriptor(factory, 0);
-            require(desc != nullptr && std::string(desc->id) == "com.bellroom.bellroom",
-                    "CLAP descriptor ID matches com.bellroom.bellroom");
+            require(desc != nullptr && std::string(desc->id) == "com.mtyas.the-bell-room",
+                    "CLAP descriptor ID matches com.mtyas.the-bell-room");
             entry->deinit();
             FreeLibrary(hClap);
         }
@@ -580,8 +580,8 @@ int main()
             auto* factory = reinterpret_cast<const clap_plugin_factory_t*>(entry->get_factory(CLAP_PLUGIN_FACTORY_ID));
             require(factory != nullptr && factory->get_plugin_count(factory) >= 1, "macOS CLAP factory valid");
             const clap_plugin_descriptor_t* desc = factory->get_plugin_descriptor(factory, 0);
-            require(desc != nullptr && std::string(desc->id) == "com.bellroom.bellroom",
-                    "macOS CLAP descriptor ID matches com.bellroom.bellroom");
+            require(desc != nullptr && std::string(desc->id) == "com.mtyas.the-bell-room",
+                    "macOS CLAP descriptor ID matches com.mtyas.the-bell-room");
             entry->deinit();
             dlclose(hClap);
         }
