@@ -1,0 +1,100 @@
+#pragma once
+
+#include "Parameters.h"
+#include "SampleBank.h"
+#include "ModalBellVoice.h"
+#include <juce_audio_basics/juce_audio_basics.h>
+#include <array>
+#include <atomic>
+
+namespace BellRoom
+{
+
+struct GuiMidiEvent
+{
+    enum Type : uint8_t
+    {
+        NoteOn = 0,
+        ShakeStrike = 1,
+        NoteOff = 2,
+        Panic = 3
+    };
+    Type type = NoteOn;
+    int bellIndex = 0;
+    int midiNote = 72;
+    float velocity = 0.8f;
+};
+
+struct BellVisualTelemetry
+{
+    std::atomic<uint32_t> strikeCounter { 0 };
+    std::atomic<uint8_t>  held { 0 };
+    std::atomic<float>    lastVelocity { 0.0f };
+    std::atomic<float>    shakeEnergy { 0.0f };
+    std::atomic<int>      lastMidiNote { 72 };
+};
+
+struct UITelemetry
+{
+    std::array<BellVisualTelemetry, 16> bells;
+    std::atomic<float> modWheel { 0.0f };
+    std::atomic<float> maxPolyAT { 0.0f };
+    std::atomic<int>   activeVoices { 0 };
+    std::atomic<float> peakL { 0.0f };
+    std::atomic<float> peakR { 0.0f };
+};
+
+class BellRoomSynth
+{
+public:
+    static constexpr int kMaxVoices = 64;
+    static constexpr int kFifoCapacity = 128;
+
+    BellRoomSynth();
+
+    void prepare(double newSampleRate) noexcept;
+    void reset() noexcept;
+
+    // Called from UI/message thread (lock-free)
+    void pushGuiEvent(const GuiMidiEvent& ev) noexcept;
+
+    // Called from audio thread
+    void process(juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& midiMessages,
+                 const SampleBank& bank, const ParamSnapshot& params, double hostBpm) noexcept;
+
+    static float computeNoteFrequencyHz(int midiNote, int baseOctave, int tuningMode) noexcept;
+    static int mapMidiNoteToBellIndex(int midiNote, int bellCount) noexcept;
+
+    UITelemetry telemetry;
+
+    // Test helper accessors
+    int getActiveVoiceCount() const noexcept;
+    int getVoiceStrikeCountForNote(int midiNote) const noexcept;
+
+private:
+    void handleMidiMessage(const juce::MidiMessage& msg, const SampleBank& bank, const ParamSnapshot& params) noexcept;
+    void handleGuiEvent(const GuiMidiEvent& ev, const SampleBank& bank, const ParamSnapshot& params) noexcept;
+    void startBellNote(int midiNote, float velocity, int explicitBellIdx,
+                       const SampleBank& bank, const ParamSnapshot& params) noexcept;
+    void triggerManualShake(int bellIdx, int midiNote, float velocity,
+                            const SampleBank& bank, const ParamSnapshot& params) noexcept;
+    void stopBellNote(int midiNote) noexcept;
+    void allNotesOff(bool immediate) noexcept;
+    ModalBellVoice* allocateVoice(int midiNote, const ParamSnapshot& params) noexcept;
+
+    double sampleRate = 48000.0;
+    std::vector<ModalBellVoice> voices;
+    uint64_t ageCounter = 1;
+    float smoothPolyGain = 1.0f;
+
+    float modWheel = 0.0f;
+    float channelAT = 0.0f;
+    bool sustainPedal = false;
+    float pitchBendSemis = 0.0f;
+    std::array<float, 128> polyAftertouchMap {};
+
+    juce::AbstractFifo guiFifo { kFifoCapacity };
+    std::array<GuiMidiEvent, kFifoCapacity> guiEventBuffer {};
+};
+
+} // namespace BellRoom

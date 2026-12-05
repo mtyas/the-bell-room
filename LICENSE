@@ -1,0 +1,14 @@
+GNU AFFERO GENERAL PUBLIC LICENSE
+Version 3, 19 November 2007
+
+Copyright (C) 2026 Matthew Tyas (mtyas)
+
+This project is built with JUCE 8 (licensed under the GNU AGPLv3) and
+clap-juce-extensions (MIT). Accordingly, the compiled plugin binaries and
+source code of The Bell Room are distributed under the terms of the
+GNU Affero General Public License v3.0 (https://www.gnu.org/licenses/agpl-3.0.en.html).
+
+Third-party bundled assets:
+- Three.js & WebXR Input Profiles (assets/ui/vendor, hand-*.glb): MIT License
+- Poly Haven studio.hdr and wood-*.jpg textures: CC0 Public Domain
+- CLAP & clap-helpers: MIT License
