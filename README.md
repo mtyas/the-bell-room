@@ -27,7 +27,7 @@
 ### Bell Forge — Sound Design Studio & Virtual Mic Room
 ![The Bell Room — Bell Forge](docs/screenshots/bell-forge.png)
 
-### About Page (Signed by `mtyas`)
+### About Page
 ![The Bell Room — About Matthew Tyas](docs/screenshots/about-mtyas.png)
 
 ---
@@ -60,7 +60,7 @@ Read the full [**User Guide**](docs/USER_GUIDE.md) for detailed explanations of 
 
 ## About the Creator
 
-Created and signed by **Matthew Tyas (`mtyas`)** — musician, sound designer, and independent audio developer.
+Created by **Matthew Tyas (`mtyas`)** — musician, sound designer, and independent audio developer.
 
 - **Website**: [https://mtyas.com](https://mtyas.com)
 - **Support on Ko-fi**: [https://ko-fi.com/mtyas](https://ko-fi.com/mtyas)
