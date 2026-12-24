@@ -124,6 +124,7 @@ target_sources(BellRoomPlugin PRIVATE
 )
 
 target_compile_definitions(BellRoomPlugin PUBLIC
+    BELL_ROOM_VERSION="${PROJECT_VERSION}"
     JUCE_WEB_BROWSER=1
     JUCE_VST3_CAN_REPLACE_VST2=0
     JUCE_USE_CURL=0
@@ -179,6 +180,7 @@ add_executable(BellRoomTests
 )
 
 target_compile_definitions(BellRoomTests PRIVATE
+    BELL_ROOM_VERSION="${PROJECT_VERSION}"
     JUCE_WEB_BROWSER=1
     JUCE_VST3_CAN_REPLACE_VST2=0
     JUCE_USE_CURL=0

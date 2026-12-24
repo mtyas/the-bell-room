@@ -8,49 +8,6 @@ namespace
     constexpr double kTwoPi = 6.28318530717958647692;
     constexpr double kPi    = 3.14159265358979323846;
 
-    struct MaterialSpec
-    {
-        std::array<float, 12> ratios;
-        std::array<float, 12> baseAmps;
-    };
-
-    const MaterialSpec& getMaterialSpec(int idx) noexcept
-    {
-        static constexpr std::array<MaterialSpec, 10> specs {{
-            // 0: Handbell Brass
-            {{ 0.50f, 1.00f, 1.198f, 2.00f, 2.76f, 4.07f, 5.43f, 6.80f, 8.21f, 9.68f, 11.15f, 12.60f },
-             { 0.28f, 1.00f, 0.24f,  0.42f, 0.22f, 0.14f, 0.09f, 0.06f, 0.04f, 0.025f, 0.015f, 0.01f }},
-            // 1: Crystal Glass
-            {{ 0.50f, 1.00f, 1.25f,  2.00f, 3.00f, 4.13f, 6.20f, 7.85f, 9.40f, 11.00f, 12.60f, 14.10f },
-             { 0.10f, 1.00f, 0.16f,  0.28f, 0.15f, 0.09f, 0.06f, 0.04f, 0.025f, 0.015f, 0.01f, 0.008f }},
-            // 2: Church Bronze
-            {{ 0.50f, 1.00f, 1.20f,  1.50f, 2.00f, 2.76f, 4.07f, 5.43f, 6.95f, 8.50f, 10.10f, 11.80f },
-             { 0.48f, 1.00f, 0.36f,  0.32f, 0.52f, 0.32f, 0.18f, 0.12f, 0.08f, 0.05f, 0.03f, 0.02f }},
-            // 3: Tubular Chime
-            {{ 0.50f, 1.00f, 1.49f,  2.00f, 2.98f, 3.89f, 4.92f, 6.10f, 7.35f, 8.65f, 9.95f, 11.30f },
-             { 0.36f, 1.00f, 0.50f,  0.40f, 0.26f, 0.16f, 0.10f, 0.06f, 0.04f, 0.025f, 0.015f, 0.01f }},
-            // 4: Tibetan Singing Bowl
-            {{ 0.50f, 1.00f, 1.18f,  2.78f, 5.21f, 8.05f, 11.2f, 14.5f, 17.8f, 21.1f, 24.4f, 27.6f },
-             { 0.72f, 1.00f, 0.35f,  0.34f, 0.18f, 0.09f, 0.04f, 0.02f, 0.01f, 0.005f, 0.003f, 0.002f }},
-            // 5: Celesta
-            {{ 0.50f, 1.00f, 1.26f,  2.00f, 3.00f, 4.00f, 5.01f, 6.02f, 7.04f, 8.07f, 9.10f, 10.15f },
-             { 0.12f, 1.00f, 0.18f,  0.24f, 0.12f, 0.08f, 0.05f, 0.03f, 0.02f, 0.012f, 0.008f, 0.005f }},
-            // 6: Gamelan Metallophone
-            {{ 0.50f, 1.00f, 1.38f,  2.42f, 3.65f, 4.98f, 6.32f, 7.75f, 9.20f, 10.6f, 12.1f, 13.5f },
-             { 0.26f, 1.00f, 0.44f,  0.42f, 0.30f, 0.18f, 0.12f, 0.08f, 0.05f, 0.03f, 0.02f, 0.01f }},
-            // 7: Sleigh Bell
-            {{ 0.50f, 1.00f, 1.24f,  2.18f, 3.31f, 4.62f, 6.12f, 7.74f, 9.45f, 11.2f, 13.0f, 14.8f },
-             { 0.08f, 0.85f, 0.48f,  0.65f, 0.70f, 0.58f, 0.45f, 0.36f, 0.25f, 0.18f, 0.12f, 0.08f }},
-            // 8: Cathedral Gong
-            {{ 0.50f, 1.00f, 1.16f,  1.41f, 1.88f, 2.39f, 3.12f, 3.98f, 4.95f, 6.04f, 7.22f, 8.51f },
-             { 0.95f, 0.90f, 0.72f,  0.64f, 0.55f, 0.44f, 0.34f, 0.26f, 0.18f, 0.12f, 0.08f, 0.05f }},
-            // 9: Custom
-            {{ 0.50f, 1.00f, 1.20f,  2.00f, 2.76f, 4.00f, 5.40f, 6.80f, 8.15f, 9.50f, 10.85f, 12.20f },
-             { 0.35f, 1.00f, 0.42f,  0.39f, 0.18f, 0.13f, 0.09f, 0.06f, 0.04f, 0.03f, 0.02f, 0.01f }}
-        }};
-        return specs[std::clamp(idx, 0, 9)];
-    }
-
     inline float readCircularLinear(const std::array<float, ModalBellVoice::kDopplerDelaySize>& buf,
                                     int writeIdx, float delaySamples) noexcept
     {
@@ -62,6 +19,43 @@ namespace
         const float frac = pos - static_cast<float>(i0);
         return buf[i0] + frac * (buf[i1] - buf[i0]);
     }
+}
+
+const ModalBellVoice::MaterialSpec& ModalBellVoice::getMaterialSpec(int idx) noexcept
+{
+    static constexpr std::array<MaterialSpec, kNumMaterials> specs {{
+        // 0: Handbell Brass
+        {{ 0.50f, 1.00f, 1.198f, 2.00f, 2.76f, 4.07f, 5.43f, 6.80f, 8.21f, 9.68f, 11.15f, 12.60f },
+         { 0.28f, 1.00f, 0.24f,  0.42f, 0.22f, 0.14f, 0.09f, 0.06f, 0.04f, 0.025f, 0.015f, 0.01f }},
+        // 1: Crystal Glass
+        {{ 0.50f, 1.00f, 1.25f,  2.00f, 3.00f, 4.13f, 6.20f, 7.85f, 9.40f, 11.00f, 12.60f, 14.10f },
+         { 0.10f, 1.00f, 0.16f,  0.28f, 0.15f, 0.09f, 0.06f, 0.04f, 0.025f, 0.015f, 0.01f, 0.008f }},
+        // 2: Church Bronze
+        {{ 0.50f, 1.00f, 1.20f,  1.50f, 2.00f, 2.76f, 4.07f, 5.43f, 6.95f, 8.50f, 10.10f, 11.80f },
+         { 0.48f, 1.00f, 0.36f,  0.32f, 0.52f, 0.32f, 0.18f, 0.12f, 0.08f, 0.05f, 0.03f, 0.02f }},
+        // 3: Tubular Chime
+        {{ 0.50f, 1.00f, 1.49f,  2.00f, 2.98f, 3.89f, 4.92f, 6.10f, 7.35f, 8.65f, 9.95f, 11.30f },
+         { 0.36f, 1.00f, 0.50f,  0.40f, 0.26f, 0.16f, 0.10f, 0.06f, 0.04f, 0.025f, 0.015f, 0.01f }},
+        // 4: Tibetan Singing Bowl
+        {{ 0.50f, 1.00f, 1.18f,  2.78f, 5.21f, 8.05f, 11.2f, 14.5f, 17.8f, 21.1f, 24.4f, 27.6f },
+         { 0.72f, 1.00f, 0.35f,  0.34f, 0.18f, 0.09f, 0.04f, 0.02f, 0.01f, 0.005f, 0.003f, 0.002f }},
+        // 5: Celesta
+        {{ 0.50f, 1.00f, 1.26f,  2.00f, 3.00f, 4.00f, 5.01f, 6.02f, 7.04f, 8.07f, 9.10f, 10.15f },
+         { 0.12f, 1.00f, 0.18f,  0.24f, 0.12f, 0.08f, 0.05f, 0.03f, 0.02f, 0.012f, 0.008f, 0.005f }},
+        // 6: Gamelan Metallophone
+        {{ 0.50f, 1.00f, 1.38f,  2.42f, 3.65f, 4.98f, 6.32f, 7.75f, 9.20f, 10.6f, 12.1f, 13.5f },
+         { 0.26f, 1.00f, 0.44f,  0.42f, 0.30f, 0.18f, 0.12f, 0.08f, 0.05f, 0.03f, 0.02f, 0.01f }},
+        // 7: Sleigh Bell
+        {{ 0.50f, 1.00f, 1.24f,  2.18f, 3.31f, 4.62f, 6.12f, 7.74f, 9.45f, 11.2f, 13.0f, 14.8f },
+         { 0.08f, 0.85f, 0.48f,  0.65f, 0.70f, 0.58f, 0.45f, 0.36f, 0.25f, 0.18f, 0.12f, 0.08f }},
+        // 8: Cathedral Gong
+        {{ 0.50f, 1.00f, 1.16f,  1.41f, 1.88f, 2.39f, 3.12f, 3.98f, 4.95f, 6.04f, 7.22f, 8.51f },
+         { 0.95f, 0.90f, 0.72f,  0.64f, 0.55f, 0.44f, 0.34f, 0.26f, 0.18f, 0.12f, 0.08f, 0.05f }},
+        // 9: Custom
+        {{ 0.50f, 1.00f, 1.20f,  2.00f, 2.76f, 4.00f, 5.40f, 6.80f, 8.15f, 9.50f, 10.85f, 12.20f },
+         { 0.35f, 1.00f, 0.42f,  0.39f, 0.18f, 0.13f, 0.09f, 0.06f, 0.04f, 0.03f, 0.02f, 0.01f }}
+    }};
+    return specs[std::clamp(idx, 0, kNumMaterials - 1)];
 }
 
 float ModalBellVoice::nextUnitRand() noexcept

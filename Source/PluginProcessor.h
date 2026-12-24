@@ -80,6 +80,13 @@ public:
     /** Goes up when the user's sounds or settings change, so that the window can follow */
     int getChangeCount() const noexcept { return changeCount.load(); }
 
+    /** The window as it was left: saved in the project */
+    struct WindowState
+    {
+        std::atomic<int> width { 1220 }, height { 780 }, page { 0 };
+    };
+    WindowState windowState;
+
     /** Takes a new choice of space to the reverb. Runs by itself a few times a second */
     void updateSpace();
 

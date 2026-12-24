@@ -52,6 +52,7 @@ struct UITelemetry
     std::atomic<int>   ringingRowNumber { 0 };
     std::atomic<int>   technique { 0 };
     std::atomic<int>   lastBell { 0 };
+    std::atomic<float> bpm { 120.0f };
 };
 
 struct HostClock

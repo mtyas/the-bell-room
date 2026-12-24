@@ -2,8 +2,7 @@
 
 #include "PluginProcessor.h"
 #include <juce_gui_extra/juce_gui_extra.h>
-#include <map>
-#include <string>
+#include <vector>
 
 namespace BellRoom
 {
@@ -30,7 +29,9 @@ private:
 
     BellRoomAudioProcessor& processorRef;
     std::unique_ptr<juce::WebBrowserComponent> webView;
-    std::map<std::string, float> lastSentParamValues;
+    std::vector<float> lastSentValues; // 0 to 1, in the order of the parameters
+    juce::String lastLive;
+    int repeats = 0;
     int lastSentProgram = -1;
     int lastChangeCount = -1;
     std::unique_ptr<juce::FileChooser> fileChooser;
