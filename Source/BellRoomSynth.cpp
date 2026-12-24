@@ -36,6 +36,8 @@ void BellRoomSynth::prepare(double newSampleRate) noexcept
     sampleRate = std::max(8000.0, newSampleRate);
     for (auto& v : voices)
         v.prepare(sampleRate);
+    ringer.prepare(sampleRate);
+    answering.prepare(sampleRate);
     reset();
 }
 
@@ -48,6 +50,11 @@ void BellRoomSynth::reset() noexcept
     sustainPedal = false;
     pitchBendSemis = 0.0f;
     polyAftertouchMap.fill(0.0f);
+    mpe.reset();
+    heldKeys.reset();
+    ringer.setKeyHeld(false);
+    ringer.stop();
+    answering.reset();
 
     for (auto& b : telemetry.bells)
     {
@@ -142,22 +149,87 @@ ModalBellVoice* BellRoomSynth::allocateVoice(int midiNote, const ParamSnapshot& 
     return (oldestSame != nullptr) ? oldestSame : oldestAny;
 }
 
-void BellRoomSynth::startBellNote(int midiNote, float velocity, int explicitBellIdx,
+float BellRoomSynth::getNoteFrequency(int midiNote, const ParamSnapshot& params) const noexcept
+{
+    // A tuning file or MTS-ESP takes the place of the built-in temperaments
+    if (tuning.isActive())
+        return static_cast<float>(tuning.getFrequency(static_cast<float>(midiNote + params.baseOctave * 12)));
+    return computeNoteFrequencyHz(midiNote, params.baseOctave, params.tuningMode);
+}
+
+void BellRoomSynth::updateBend(ModalBellVoice& v) noexcept
+{
+    v.setPitchBendSemitones(pitchBendSemis + (v.getChannel() > 0 ? mpe.get(v.getChannel()).bendSemitones : 0.0f));
+}
+
+void BellRoomSynth::showStrike(int bellIdx, int midiNote, float velocity) noexcept
+{
+    auto& tb = telemetry.bells[static_cast<size_t>(std::clamp(bellIdx, 0, 15))];
+    tb.strikeCounter.fetch_add(1u, std::memory_order_relaxed);
+    tb.lastVelocity.store(velocity, std::memory_order_relaxed);
+    tb.lastMidiNote.store(midiNote, std::memory_order_relaxed);
+    tb.shakeEnergy.store(std::min(1.4f, tb.shakeEnergy.load(std::memory_order_relaxed) + 0.65f * velocity), std::memory_order_relaxed);
+}
+
+void BellRoomSynth::startBellNote(int midiNote, float velocity, int bellIdx, int channel,
                                   const SampleBank& bank, const ParamSnapshot& params) noexcept
 {
-    const int bellCount = params.getBellCount();
-    const int bellIdx = (explicitBellIdx >= 0) ? (explicitBellIdx % bellCount) : mapMidiNoteToBellIndex(midiNote, bellCount);
-    const float freqHz = computeNoteFrequencyHz(midiNote, params.baseOctave, params.tuningMode);
+    if (tuning.isActive() && !tuning.isNoteUsed(midiNote))
+        return; // a key that the tuning leaves silent
 
     if (auto* v = allocateVoice(midiNote, params))
     {
-        v->startNote(midiNote, freqHz, velocity, bellIdx, ageCounter++, bank, params);
+        v->startNote(midiNote, getNoteFrequency(midiNote, params), velocity, bellIdx, ageCounter++, bank, params,
+                     static_cast<Technique>(technique), false);
+        v->setChannel(channel);
         v->setModWheel(modWheel);
         v->setChannelAftertouch(channelAT);
-        v->setPitchBendSemitones(pitchBendSemis);
-        if (polyAftertouchMap[midiNote] > 0.0f)
-            v->setPolyAftertouch(polyAftertouchMap[midiNote]);
+        updateBend(*v);
+        if (channel > 0 && mpe.get(channel).pressure > 0.0f)
+            v->setPolyAftertouch(mpe.get(channel).pressure);
+        else if (polyAftertouchMap[static_cast<size_t>(midiNote)] > 0.0f)
+            v->setPolyAftertouch(polyAftertouchMap[static_cast<size_t>(midiNote)]);
+
+        showStrike(bellIdx, midiNote, velocity);
+        telemetry.bells[static_cast<size_t>(std::clamp(bellIdx, 0, 15))].held.store(1, std::memory_order_relaxed);
+        telemetry.lastBell.store(bellIdx, std::memory_order_relaxed);
     }
+}
+
+void BellRoomSynth::ringBell(const ChangeRinger::Blow& blow, const SampleBank& bank, const ParamSnapshot& params) noexcept
+{
+    // The bells form a major scale down to the tenor
+    static constexpr std::array<int, RingingCourse::kMaxBells> scale { 0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19 };
+    const int fromTenor = blow.bells - 1 - blow.bell;
+    const int note = std::clamp(ringingTenor + scale[static_cast<size_t>(fromTenor)], 0, 127);
+    const int bellIdx = fromTenor % params.getBellCount();
+    const float velocity = blow.handstroke ? 0.80f : 0.74f;
+
+    // The next blow falls on the bell while it still rings
+    for (auto& v : voices)
+    {
+        if (v.isActive() && v.isRungByMethod() && v.getMidiNote() == note)
+        {
+            v.triggerStrike(velocity, bank, v.shape(params), false);
+            showStrike(bellIdx, note, velocity);
+            return;
+        }
+    }
+    if (auto* v = allocateVoice(note, params))
+    {
+        v->startNote(note, getNoteFrequency(note, params), velocity, bellIdx, ageCounter++, bank, params, Technique::Ring, true);
+        v->letGo();
+        updateBend(*v);
+        showStrike(bellIdx, note, velocity);
+    }
+}
+
+int BellRoomSynth::getLowestHeldKey() const noexcept
+{
+    for (size_t i = 0; i < heldKeys.size(); ++i)
+        if (heldKeys[i])
+            return static_cast<int>(i);
+    return -1;
 }
 
 void BellRoomSynth::triggerManualShake(int bellIdx, int midiNote, float velocity,
@@ -177,23 +249,20 @@ void BellRoomSynth::triggerManualShake(int bellIdx, int midiNote, float velocity
 
     if (targetVoice != nullptr)
     {
-        targetVoice->triggerStrike(velocity, bank, params, false);
-        auto& tb = telemetry.bells[targetBell];
-        tb.strikeCounter.fetch_add(1u, std::memory_order_relaxed);
-        tb.lastVelocity.store(velocity, std::memory_order_relaxed);
-        tb.shakeEnergy.store(std::min(1.4f, tb.shakeEnergy.load(std::memory_order_relaxed) + 0.65f * velocity), std::memory_order_relaxed);
+        targetVoice->triggerStrike(velocity, bank, targetVoice->shape(params), false);
+        showStrike(targetBell, targetVoice->getMidiNote(), velocity);
     }
     else
     {
-        startBellNote(midiNote, velocity, targetBell, bank, params);
+        startBellNote(midiNote, velocity, targetBell, 0, bank, params);
     }
 }
 
-void BellRoomSynth::stopBellNote(int midiNote) noexcept
+void BellRoomSynth::stopBellNote(int midiNote, int channel) noexcept
 {
     for (auto& v : voices)
     {
-        if (v.isActive() && v.getMidiNote() == midiNote)
+        if (v.isActive() && !v.isRungByMethod() && v.getMidiNote() == midiNote && v.getChannel() == channel)
             v.stopNote(sustainPedal);
     }
 }
@@ -204,59 +273,75 @@ void BellRoomSynth::allNotesOff(bool immediate) noexcept
     {
         if (immediate)
             v.reset();
-        else
+        else if (!v.isRungByMethod())
             v.stopNote(false);
     }
+    heldKeys.reset();
+    ringer.setKeyHeld(false);
     if (immediate)
     {
         polyAftertouchMap.fill(0.0f);
         sustainPedal = false;
+        ringer.stop();
+        answering.reset();
+        panicked = true;
     }
 }
 
 void BellRoomSynth::handleMidiMessage(const juce::MidiMessage& msg, const SampleBank& bank, const ParamSnapshot& params) noexcept
 {
+    if (mpe.handle(msg))
+    {
+        const int channel = msg.getChannel();
+        for (auto& v : voices)
+        {
+            if (!v.isActive() || v.getChannel() != channel)
+                continue;
+            if (msg.isPitchWheel())
+                updateBend(v);
+            else if (msg.isChannelPressure())
+                v.setPolyAftertouch(mpe.get(channel).pressure);
+        }
+        return;
+    }
+
     if (msg.isNoteOn())
     {
         const int note = msg.getNoteNumber();
-        const float vel = msg.getFloatVelocity();
-        if (vel <= 0.0f)
+        if (params.techniqueKeys && note >= kFirstTechniqueKey && note < kFirstTechniqueKey + kNumTechniques)
         {
-            stopBellNote(note);
+            technique = note - kFirstTechniqueKey;
+        }
+        else if (keysRingMethod(params))
+        {
+            // Keys ring the whole band: the lowest one held is the tenor
+            heldKeys.set(static_cast<size_t>(note));
+            ringingTenor = getLowestHeldKey();
+            ringer.setKeyHeld(true);
         }
         else
         {
-            const int bellCount = params.getBellCount();
-            const int bellIdx = mapMidiNoteToBellIndex(note, bellCount);
-            const float freqHz = computeNoteFrequencyHz(note, params.baseOctave, params.tuningMode);
-            if (auto* v = allocateVoice(note, params))
-            {
-                // Adjust effective sample pitch via note + baseOctave inside a helper or pass raw note & shift
-                v->startNote(note, freqHz, vel, bellIdx, ageCounter++, bank, params);
-                v->setModWheel(modWheel);
-                v->setChannelAftertouch(channelAT);
-                v->setPitchBendSemitones(pitchBendSemis);
-                if (polyAftertouchMap[note] > 0.0f)
-                    v->setPolyAftertouch(polyAftertouchMap[note]);
-
-                auto& tb = telemetry.bells[bellIdx];
-                tb.strikeCounter.fetch_add(1u, std::memory_order_relaxed);
-                tb.held.store(1, std::memory_order_relaxed);
-                tb.lastVelocity.store(vel, std::memory_order_relaxed);
-                tb.lastMidiNote.store(note, std::memory_order_relaxed);
-                tb.shakeEnergy.store(std::min(1.4f, tb.shakeEnergy.load(std::memory_order_relaxed) + 0.65f * vel), std::memory_order_relaxed);
-            }
+            startBellNote(note, msg.getFloatVelocity(), mapMidiNoteToBellIndex(note, params.getBellCount()), mpe.noteChannel(msg), bank, params);
         }
     }
     else if (msg.isNoteOff())
     {
-        stopBellNote(msg.getNoteNumber());
+        const int note = msg.getNoteNumber();
+        if (heldKeys[static_cast<size_t>(note)])
+        {
+            heldKeys.reset(static_cast<size_t>(note));
+            if (heldKeys.any())
+                ringingTenor = getLowestHeldKey();
+            else
+                ringer.setKeyHeld(false);
+        }
+        stopBellNote(note, mpe.noteChannel(msg));
     }
     else if (msg.isAftertouch())
     {
         const int note = msg.getNoteNumber();
         const float pressure = static_cast<float>(msg.getAfterTouchValue()) / 127.0f;
-        polyAftertouchMap[note] = pressure;
+        polyAftertouchMap[static_cast<size_t>(note)] = pressure;
         for (auto& v : voices)
         {
             if (v.isActive() && v.getMidiNote() == note)
@@ -291,7 +376,7 @@ void BellRoomSynth::handleMidiMessage(const juce::MidiMessage& msg, const Sample
             sustainPedal = down;
             for (auto& v : voices)
             {
-                if (v.isActive())
+                if (v.isActive() && !v.isRungByMethod())
                     v.setSustain(down);
             }
         }
@@ -306,60 +391,44 @@ void BellRoomSynth::handleMidiMessage(const juce::MidiMessage& msg, const Sample
     }
     else if (msg.isPitchWheel())
     {
-        const float norm = (static_cast<float>(msg.getPitchWheelValue()) - 8192.0f) / 8192.0f;
-        pitchBendSemis = norm * 2.0f;
+        pitchBendSemis = (static_cast<float>(msg.getPitchWheelValue()) - 8192.0f) / 8192.0f * bendRange.load(std::memory_order_relaxed);
         for (auto& v : voices)
         {
             if (v.isActive())
-                v.setPitchBendSemitones(pitchBendSemis);
+                updateBend(v);
         }
     }
 }
 
 void BellRoomSynth::handleGuiEvent(const GuiMidiEvent& ev, const SampleBank& bank, const ParamSnapshot& params) noexcept
 {
-    if (ev.type == GuiMidiEvent::Panic)
+    switch (ev.type)
     {
-        allNotesOff(true);
-        return;
-    }
-
-    if (ev.type == GuiMidiEvent::NoteOn)
-    {
-        const int bellCount = params.getBellCount();
-        const int bellIdx = std::clamp(ev.bellIndex, 0, bellCount - 1);
-        const float freqHz = computeNoteFrequencyHz(ev.midiNote, params.baseOctave, params.tuningMode);
-        if (auto* v = allocateVoice(ev.midiNote, params))
-        {
-            v->startNote(ev.midiNote, freqHz, ev.velocity, bellIdx, ageCounter++, bank, params);
-            v->setModWheel(modWheel);
-            v->setChannelAftertouch(channelAT);
-            v->setPitchBendSemitones(pitchBendSemis);
-
-            auto& tb = telemetry.bells[bellIdx];
-            tb.strikeCounter.fetch_add(1u, std::memory_order_relaxed);
-            tb.held.store(1, std::memory_order_relaxed);
-            tb.lastVelocity.store(ev.velocity, std::memory_order_relaxed);
-            tb.lastMidiNote.store(ev.midiNote, std::memory_order_relaxed);
-            tb.shakeEnergy.store(std::min(1.4f, tb.shakeEnergy.load(std::memory_order_relaxed) + 0.65f * ev.velocity), std::memory_order_relaxed);
-        }
-    }
-    else if (ev.type == GuiMidiEvent::ShakeStrike)
-    {
-        triggerManualShake(ev.bellIndex, ev.midiNote, ev.velocity, bank, params);
-    }
-    else if (ev.type == GuiMidiEvent::NoteOff)
-    {
-        stopBellNote(ev.midiNote);
+        case GuiMidiEvent::Panic:       allNotesOff(true); break;
+        case GuiMidiEvent::NoteOn:      startBellNote(ev.midiNote, ev.velocity, std::clamp(ev.bellIndex, 0, params.getBellCount() - 1), 0, bank, params); break;
+        case GuiMidiEvent::ShakeStrike: triggerManualShake(ev.bellIndex, ev.midiNote, ev.velocity, bank, params); break;
+        case GuiMidiEvent::NoteOff:     stopBellNote(ev.midiNote, 0); break;
+        default: break;
     }
 }
 
-void BellRoomSynth::process(juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& midiMessages,
-                            const SampleBank& bank, const ParamSnapshot& params, double hostBpm) noexcept
+void BellRoomSynth::process(const BellOutputs& outputs, int numSamples, const juce::MidiBuffer& midiMessages,
+                            const SampleBank& bank, const ParamSnapshot& params, const HostClock& clock) noexcept
 {
-    const int numSamples = buffer.getNumSamples();
     if (numSamples <= 0)
         return;
+
+    tuning.update();
+    mpe.configure(mpeEnabled.load(std::memory_order_relaxed), mpeBendRange.load(std::memory_order_relaxed), bendRange.load(std::memory_order_relaxed));
+    if (params.technique != lastTechniqueParam || !params.techniqueKeys)
+        technique = lastTechniqueParam = params.technique;
+    if (!keysRingMethod(params))
+    {
+        heldKeys.reset();
+        ringingTenor = params.ringTenor;
+        ringer.setKeyHeld(false);
+    }
+    ringer.beginBlock(params, clock.bpm, clock.playing, clock.hasPosition, clock.quarterNotes);
 
     // 1) Drain GUI events from lock-free FIFO
     const int pendingGui = guiFifo.getNumReady();
@@ -374,15 +443,13 @@ void BellRoomSynth::process(juce::AudioBuffer<float>& buffer, const juce::MidiBu
         guiFifo.finishedRead(n1 + n2);
     }
 
-    float* outL = buffer.getWritePointer(0);
-    float* outR = buffer.getNumChannels() > 1 ? buffer.getWritePointer(1) : outL;
-
     std::array<uint32_t, 16> blockStrikes {};
     std::array<float, 16>    blockLastVel {};
     std::array<float, 16>    blockEnergy {};
     std::array<uint8_t, 16>  blockHeld {};
+    uint32_t ringingBells = 0;
 
-    auto renderSlice = [&](int startSample, int sliceLen)
+    auto renderVoices = [&](int startSample, int sliceLen)
     {
         if (sliceLen <= 0) return;
         for (auto& v : voices)
@@ -392,17 +459,36 @@ void BellRoomSynth::process(juce::AudioBuffer<float>& buffer, const juce::MidiBu
             float lastVel = 0.0f;
             float energy = 0.0f;
             bool held = false;
-            v.renderNextBlock(outL + startSample, outR + startSample, sliceLen,
-                              bank, params, hostBpm,
+            const int bIdx = std::clamp(v.getVisualBellIndex(), 0, 15);
+
+            // A bell whose own output is switched on leaves the main one
+            const auto pair = static_cast<size_t>(1 + bIdx % BellOutputs::kExtraPairs);
+            const size_t out = outputs.left[pair] != nullptr ? pair : 0;
+            v.renderNextBlock(outputs.left[out] + startSample, outputs.right[out] + startSample, sliceLen,
+                              bank, params, clock.bpm,
                               strikes, lastVel, energy, held);
 
-            const int bIdx = std::clamp(v.getVisualBellIndex(), 0, 15);
+            ringingBells |= 1u << bIdx;
             blockStrikes[bIdx] += strikes;
             if (strikes > 0)
                 blockLastVel[bIdx] = lastVel;
             blockEnergy[bIdx] = std::max(blockEnergy[bIdx], energy);
             if (held)
                 blockHeld[bIdx] = 1;
+        }
+    };
+
+    auto renderSlice = [&](int startSample, int sliceLen)
+    {
+        while (sliceLen > 0)
+        {
+            ChangeRinger::Blow blow;
+            const int length = ringer.advance(sliceLen, blow);
+            renderVoices(startSample, length);
+            if (blow.sounds)
+                ringBell(blow, bank, params);
+            startSample += length;
+            sliceLen -= length;
         }
     };
 
@@ -428,17 +514,39 @@ void BellRoomSynth::process(juce::AudioBuffer<float>& buffer, const juce::MidiBu
 
     const float targetPolyGain = 1.0f / std::sqrt(1.0f + 0.22f * static_cast<float>(std::max(0, activeCount - 2)));
     const float polySmoothCoeff = 1.0f - static_cast<float>(std::exp(-1.0 / (0.035 * sampleRate)));
-    for (int i = 0; i < numSamples; ++i)
+    float gain = smoothPolyGain;
+    for (size_t pair = 0; pair < outputs.left.size(); ++pair)
     {
-        smoothPolyGain += polySmoothCoeff * (targetPolyGain - smoothPolyGain);
-        outL[i] *= smoothPolyGain;
-        if (outR != outL)
-            outR[i] *= smoothPolyGain;
+        float* l = outputs.left[pair];
+        float* r = outputs.right[pair];
+        if (l == nullptr)
+            continue;
+        gain = smoothPolyGain;
+        for (int i = 0; i < numSamples; ++i)
+        {
+            gain += polySmoothCoeff * (targetPolyGain - gain);
+            l[i] *= gain;
+            if (r != l)
+                r[i] *= gain;
+        }
     }
+    smoothPolyGain = gain;
+
+    // 4) The bells that weren't struck answer the ones that were
+    if (params.sympBells > 0.0f)
+    {
+        static constexpr std::array<int, SympatheticBells::kBells> tableNotes { 72, 74, 76, 77, 79, 81, 83, 84, 86, 88, 89, 91, 93, 95, 96, 98 };
+        for (int b = 0; b < SympatheticBells::kBells; ++b)
+            answering.setBell(b, getNoteFrequency(tableNotes[static_cast<size_t>(b)], params));
+    }
+    answering.process(outputs.left[0], outputs.right[0], numSamples, params.sympBells, params.getBellCount(), ringingBells);
 
     float maxAT = channelAT;
     for (float p : polyAftertouchMap)
         maxAT = std::max(maxAT, p);
+    if (mpe.isEnabled())
+        for (int c = 2; c <= 16; ++c)
+            maxAT = std::max(maxAT, mpe.get(c).pressure);
 
     for (int i = 0; i < 16; ++i)
     {
@@ -455,6 +563,9 @@ void BellRoomSynth::process(juce::AudioBuffer<float>& buffer, const juce::MidiBu
     telemetry.modWheel.store(modWheel, std::memory_order_relaxed);
     telemetry.maxPolyAT.store(maxAT, std::memory_order_relaxed);
     telemetry.activeVoices.store(activeCount, std::memory_order_relaxed);
+    telemetry.technique.store(technique, std::memory_order_relaxed);
+    telemetry.ringingRow.store(ringer.getRow(), std::memory_order_relaxed);
+    telemetry.ringingRowNumber.store(ringer.getRowNumber(), std::memory_order_relaxed);
 }
 
 int BellRoomSynth::getActiveVoiceCount() const noexcept

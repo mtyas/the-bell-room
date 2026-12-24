@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Parameters.h"
+#include "BellSets.h"
 #include "SampleBank.h"
 #include "ShakingEngine.h"
 #include <juce_dsp/juce_dsp.h>
@@ -22,7 +22,8 @@ public:
 
     void startNote(int midiNoteNumber, float targetFrequencyHz, float velocity,
                    int visualBellIdx, uint64_t ageCounter,
-                   const SampleBank& bank, const ParamSnapshot& params) noexcept;
+                   const SampleBank& bank, const ParamSnapshot& params,
+                   Technique howToPlay = Technique::Ring, bool rungByMethod = false) noexcept;
 
     void triggerStrike(float velocity, const SampleBank& bank, const ParamSnapshot& params, bool isInitial) noexcept;
 
@@ -32,6 +33,15 @@ public:
     void setChannelAftertouch(float pressure) noexcept { shaker.setChannelAftertouch(pressure); }
     void setModWheel(float value) noexcept { shaker.setModWheel(value); }
     void setPitchBendSemitones(float semitones) noexcept { pitchBendSemis = semitones; }
+    /** The parameters as this note hears them */
+    ParamSnapshot shape(const ParamSnapshot& params) const noexcept { return shapeForNote(params, midiNote, technique, rungByMethod); }
+    /** The samples are about to be replaced */
+    void dropSamples() noexcept { for (auto& slot : sampleSlots) slot = SampleSlot{}; }
+
+    void setChannel(int newChannel) noexcept { channel = newChannel; }
+    int getChannel() const noexcept { return channel; }
+    bool isRungByMethod() const noexcept { return rungByMethod; }
+    void letGo() noexcept { shaker.noteOff(false); }
 
     // Renders stereo audio into outL/outR (additive) and reports whether voice remains active
     bool renderNextBlock(float* outL, float* outR, int numSamples,
@@ -106,6 +116,17 @@ private:
     float baseFreqHz = 440.0f;
     float pitchBendSemis = 0.0f;
     float currentVelocity = 0.8f;
+    Technique technique = Technique::Ring;
+    bool rungByMethod = false;
+    int channel = 0; // MIDI channel with MPE on, otherwise 0
+
+    // The padded table under a martellato
+    float thumpEnv = 0.0f, thumpDecay = 0.99f, thumpPhase = 0.0f, thumpStep = 0.0f, thumpNoise = 0.0f;
+
+    // Echo: the ringing bell is touched to the table again and again
+    double samplesToTouch = 0.0;
+    float echoLevel = 1.0f, echoGain = 1.0f;
+    int touchSamples = 0;
     int strikeCounter = 0;
 
     ShakingEngine shaker;
@@ -173,6 +194,7 @@ private:
     float cachedModalDecay = -1.0f;
     float cachedHfDamp = -1.0f;
     float cachedPitchBend = -99.0f;
+    int cachedBellSet = -1;
 };
 
 } // namespace BellRoom

@@ -1,5 +1,6 @@
 import { BellScene } from './scene.js';
 import { BellGestures } from './gestures.js';
+import { setUpTower } from './tower.js';
 
 const colors = [
   '#c96156', '#d28c42', '#c5ac45', '#7e9c57', '#539b90', '#619bbd', '#8782b4', '#b77d99',
@@ -43,7 +44,12 @@ function bellMidiNote(bellIdx) {
   return scaleMidiC5[bellIdx % scaleMidiC5.length];
 }
 
-function formatKnobValue(val, step, unit) {
+function noteName(note) {
+  return `${noteNames[((note % 12) + 12) % 12]}${Math.floor(note / 12) - 1}`;
+}
+
+function formatKnobValue(val, step, unit, format) {
+  if (format === 'note') return noteName(Math.round(val));
   const decimals = step < 0.05 ? 2 : step < 1 ? 1 : 0;
   const num = Number(val).toFixed(decimals);
   return unit ? `${num} ${unit}` : num;
@@ -65,6 +71,7 @@ function initKnobs() {
     const step = parseFloat(slot.dataset.step);
     const def = parseFloat(slot.dataset.def);
     const unit = slot.dataset.unit || '';
+    const format = slot.dataset.format;
 
     const wrap = document.createElement('div');
     wrap.className = 'knob-widget';
@@ -78,7 +85,7 @@ function initKnobs() {
         <line class="knob-needle" x1="24" y1="24" x2="24" y2="12" stroke="#ffecc3" stroke-width="2" stroke-linecap="round"/>
       </svg>
       <span class="knob-title">${label}</span>
-      <span class="knob-val">${formatKnobValue(def, step, unit)}</span>
+      <span class="knob-val">${formatKnobValue(def, step, unit, format)}</span>
     `;
     slot.replaceWith(wrap);
 
@@ -92,7 +99,7 @@ function initKnobs() {
       arc.setAttribute('stroke-dasharray', `${arcLen} 120`);
       const angle = -135 + norm * 270;
       needle.setAttribute('transform', `rotate(${angle} 24 24)`);
-      valEl.textContent = formatKnobValue(v, step, unit);
+      valEl.textContent = formatKnobValue(v, step, unit, format);
     };
 
     state.knobs.set(id, { min, max, step, def, unit, updateVisual });
@@ -351,26 +358,35 @@ try {
 // Page Tabs
 const tabStage = document.getElementById('tabStage');
 const tabForge = document.getElementById('tabForge');
+const tabTower = document.getElementById('tabTower');
 const tabAbout = document.getElementById('tabAbout');
 const pageStage = document.getElementById('pageStage');
 const pageForge = document.getElementById('pageForge');
+const pageTower = document.getElementById('pageTower');
 const pageAbout = document.getElementById('pageAbout');
 
 function showPage(which) {
   const isStage = which === 'stage';
   const isForge = which === 'forge';
+  const isTower = which === 'tower';
   const isAbout = which === 'about';
   tabStage.classList.toggle('active', isStage);
   tabForge.classList.toggle('active', isForge);
+  tabTower.classList.toggle('active', isTower);
   tabAbout.classList.toggle('active', isAbout);
+  for (const tab of [tabStage, tabForge, tabTower, tabAbout]) tab.setAttribute('aria-selected', String(tab.classList.contains('active')));
   pageStage.classList.toggle('active', isStage);
   pageForge.classList.toggle('active', isForge);
+  pageTower.classList.toggle('active', isTower);
   pageAbout.classList.toggle('active', isAbout);
+  room?.setVisible(isStage);
   if (isStage) setTimeout(() => room?.resize(), 20);
   else if (isForge) { drawPartials(); drawMicRoom(); }
+  else if (isTower) tower.draw();
 }
 tabStage.onclick = () => showPage('stage');
 tabForge.onclick = () => showPage('forge');
+tabTower.onclick = () => showPage('tower');
 tabAbout.onclick = () => showPage('about');
 
 document.querySelectorAll('[data-url]').forEach(btn => {
@@ -438,6 +454,8 @@ function updateBellVisualMaterial() {
     const map = ['brass', 'crystal', 'bronze', 'brass', 'tibetan_gold', 'sleigh_silver', 'tibetan_gold', 'sleigh_silver', 'dark_iron', 'celestial'];
     style = map[matIdx] || 'brass';
   }
+  const bellSet = Math.round(state.params.bell_set ?? 0);
+  if (bellSet > 0) style = ['brass', 'bronze', 'bronze', 'brass', 'crystal', 'sleigh_silver', 'dark_iron', 'tibetan_gold'][bellSet - 1];
   if ((state.params.reverb_shimmer ?? 0) > 40) style = 'celestial';
   room?.setBellAppearance(style);
 }
@@ -463,7 +481,9 @@ function syncUIElement(id, val) {
     shake_algo: 'shakeAlgoPills',
     sample_bank: 'sampleBankPills',
     clapper_type: 'clapperPills',
-    filter_mode: 'filterModePills'
+    filter_mode: 'filterModePills',
+    bell_set: 'bellSetPills',
+    technique: 'techniquePills'
   };
   if (pillMap[id]) {
     const intVal = Math.round(val);
@@ -505,8 +525,9 @@ function syncUIElement(id, val) {
     btn.classList.toggle('active', light === 1);
     room?.setLighting(light);
   }
+  tower.sync(id, val);
   if (id.startsWith('partial_')) drawPartials();
-  if (id === 'material_preset' || id === 'sample_bank' || id === 'sample_mix' || id === 'reverb_shimmer') {
+  if (id === 'bell_set' || id === 'material_preset' || id === 'sample_bank' || id === 'sample_mix' || id === 'reverb_shimmer') {
     updateBellVisualMaterial();
   }
 }
@@ -674,7 +695,13 @@ micCanvas.addEventListener('wheel', e => {
 }, { passive: false });
 
 // Wire controls
+const tower = setUpTower({ state, invokeNative, setParam: setParamLocalAndHost, applyAllParams, noteName, setLowPower: on => room?.setLowPower(on) });
 initKnobs();
+bindPillGroup('techniquePills', 'technique');
+bindSelect('ringMethodSelect', 'ring_method');
+bindSelect('ringStartSelect', 'ring_start');
+bindSelect('ringDivSelect', 'ring_div');
+bindSelect('spaceSelect', 'space');
 bindPillGroup('shakeSourcePills', 'shake_source');
 bindPillGroup('shakeAlgoPills', 'shake_algo');
 bindPillGroup('sampleBankPills', 'sample_bank');
@@ -758,6 +785,7 @@ if (hasJuce) {
   window.__JUCE__.backend.addEventListener('dspState', data => {
     if (!data) return;
     room?.syncFromDSP(data.bells);
+    tower.live(data);
 
     if (data.bells) {
       for (let i = 0; i < bellButtons.length && i < data.bells.length; i++) {
@@ -770,6 +798,8 @@ if (hasJuce) {
     document.getElementById('meterL').style.width = `${Math.min(100, Math.round((data.peakL || 0) * 105))}%`;
     document.getElementById('meterR').style.width = `${Math.min(100, Math.round((data.peakR || 0) * 105))}%`;
   });
+
+  window.__JUCE__.backend.addEventListener('extras', extras => tower.setExtras(extras));
 
   window.__JUCE__.backend.addEventListener('paramsSync', changes => {
     if (changes) applyAllParams(changes);
@@ -791,6 +821,7 @@ if (hasJuce) {
   if (!init || !init.presets) {
     presetSelect.innerHTML = '<option value="0">Classic Bell Room (Vel Shake)</option>';
   }
+  tower.setExtras(init?.extras);
   if (init && init.params) {
     applyAllParams(init.params);
   } else {
@@ -802,7 +833,7 @@ if (hasJuce) {
   // Optional URL query params for deterministic preview/screenshot capture
   const qp = new URLSearchParams(window.location.search);
   const reqPage = qp.get('page');
-  if (reqPage === 'forge' || reqPage === 'about' || reqPage === 'stage') {
+  if (reqPage === 'forge' || reqPage === 'about' || reqPage === 'tower' || reqPage === 'stage') {
     showPage(reqPage);
   }
   if (qp.get('demo') === '1') {

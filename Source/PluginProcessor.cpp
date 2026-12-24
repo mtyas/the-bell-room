@@ -7,16 +7,32 @@ namespace BellRoom
 {
 
 BellRoomAudioProcessor::BellRoomAudioProcessor()
-    : AudioProcessor(BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true)),
+    : AudioProcessor([]
+      {
+          auto buses = BusesProperties().withOutput("Output", juce::AudioChannelSet::stereo(), true);
+          for (int i = 1; i <= BellOutputs::kExtraPairs; ++i)
+              buses = buses.withOutput("Bell " + juce::String(i) + " + " + juce::String(i + 8), juce::AudioChannelSet::stereo(), false);
+          return buses;
+      }()),
       apvts(*this, nullptr, "BellRoomState", createParameterLayout())
 {
     paramPointers.bind(apvts);
+    sensor.onStrike = [this](int bell, float velocity)
+    {
+        static constexpr std::array<int, 16> notes { 72, 74, 76, 77, 79, 81, 83, 84, 86, 88, 89, 91, 93, 95, 96, 98 };
+        if (bell < 0)
+            bell = synth.telemetry.lastBell.load(std::memory_order_relaxed);
+        bell = std::clamp(bell, 0, 15);
+        triggerGuiShake(bell, notes[static_cast<size_t>(bell)], velocity);
+    };
+    startTimerHz(12);
 }
 
-void BellRoomAudioProcessor::prepareToPlay(double sampleRate, int /*samplesPerBlock*/)
+void BellRoomAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
     synth.prepare(sampleRate);
     roomReverb.prepare(sampleRate);
+    spaceReverb.prepare(sampleRate, samplesPerBlock, paramPointers.read().space);
 }
 
 void BellRoomAudioProcessor::releaseResources()
@@ -27,6 +43,9 @@ void BellRoomAudioProcessor::releaseResources()
 
 bool BellRoomAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
 {
+    for (int i = 1; i < layouts.outputBuses.size(); ++i)
+        if (!layouts.outputBuses.getReference(i).isDisabled() && layouts.outputBuses.getReference(i) != juce::AudioChannelSet::stereo())
+            return false;
     const auto& out = layouts.getMainOutputChannelSet();
     return out == juce::AudioChannelSet::stereo() || out == juce::AudioChannelSet::mono();
 }
@@ -40,22 +59,57 @@ void BellRoomAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
     if (numSamples <= 0)
         return;
 
-    double hostBpm = 120.0;
+    HostClock clock;
     if (auto* playHead = getPlayHead())
     {
         if (auto pos = playHead->getPosition())
         {
             if (auto bpm = pos->getBpm())
-                hostBpm = *bpm;
+                clock.bpm = *bpm;
+            clock.playing = pos->getIsPlaying();
+            if (auto ppq = pos->getPpqPosition())
+            {
+                clock.hasPosition = true;
+                clock.quarterNotes = *ppq;
+            }
         }
     }
 
     const ParamSnapshot params = paramPointers.read();
-    synth.process(buffer, midiMessages, sampleBank, params, hostBpm);
+    if (userBellHandoff.update())
+    {
+        synth.dropSamples();
+        sampleBank.setUserBells(userBellHandoff.get());
+    }
 
-    float* left = buffer.getWritePointer(0);
-    float* right = buffer.getNumChannels() > 1 ? buffer.getWritePointer(1) : left;
-    roomReverb.processBlock(left, right, numSamples, params);
+    BellOutputs outputs;
+    for (int i = 0; i <= BellOutputs::kExtraPairs && i < getBusCount(false); ++i)
+    {
+        if (i > 0 && (!separateOutputs.load(std::memory_order_relaxed) || !getBus(false, i)->isEnabled()))
+            continue;
+        auto pair = getBusBuffer(buffer, false, i);
+        if (pair.getNumChannels() == 0)
+            continue;
+        outputs.left[static_cast<size_t>(i)] = pair.getWritePointer(0);
+        outputs.right[static_cast<size_t>(i)] = pair.getWritePointer(pair.getNumChannels() > 1 ? 1 : 0);
+    }
+    float* left = outputs.left[0];
+    float* right = outputs.right[0];
+    if (left == nullptr)
+        return;
+
+    synth.process(outputs, numSamples, midiMessages, sampleBank, params, clock);
+    if (synth.takePanic())
+        roomReverb.reset();
+
+    for (int start = 0; start < numSamples;)
+    {
+        const int length = std::min(numSamples - start, spaceReverb.getMaxBlock());
+        const bool convolved = spaceReverb.process(left + start, right + start, length, params.space);
+        roomReverb.processBlock(left + start, right + start, length, params,
+                                convolved ? spaceReverb.getLeft() : nullptr, convolved ? spaceReverb.getRight() : nullptr);
+        start += length;
+    }
 
     float peakL = 0.0f;
     float peakR = 0.0f;
@@ -114,7 +168,7 @@ void BellRoomAudioProcessor::applyPreset(int index)
             const auto& id = ranged->paramID;
             if (id == ParamIDs::bellCount || id == ParamIDs::lighting ||
                 id == ParamIDs::voiceLimit || id == ParamIDs::tuningMode ||
-                id == ParamIDs::baseOctave)
+                id == ParamIDs::baseOctave || id == ParamIDs::techniqueKeys || id.startsWith("ring_"))
             {
                 continue;
             }
@@ -190,13 +244,142 @@ void BellRoomAudioProcessor::triggerGuiNoteOff(int bellIndex, int midiNote)
 
 void BellRoomAudioProcessor::triggerPanic()
 {
+    // Bells that were set to ring at once would start again straight away
+    const auto params = paramPointers.read();
+    if (params.ringMethod > 0 && params.ringStart == 2)
+        setParamPlainValue(ParamIDs::ringMethod, 0.0f);
     synth.pushGuiEvent({ GuiMidiEvent::Panic, 0, 0, 0.0f });
+}
+
+void BellRoomAudioProcessor::applyBellSet(int index)
+{
+    index = std::clamp(index, 0, kNumBellSets);
+    setParamPlainValue(ParamIDs::bellSet, static_cast<float>(index));
+    if (index == 0)
+        return;
+    for (const auto& [id, value] : getBellSetValues(index))
+        if (id != ParamIDs::bellSet)
+            setParamPlainValue(id.c_str(), value);
+}
+
+void BellRoomAudioProcessor::publishUserBells()
+{
+    userBellHandoff.publish(userBells.bells.empty() ? nullptr : std::make_unique<UserBellSet>(userBells));
+    auto tree = userBells.toTree();
+    {
+        const juce::ScopedLock lock(savedLock);
+        savedUserAudio.removeChild(savedUserAudio.getChildWithName("UserBells"), nullptr);
+        if (tree.getNumChildren() > 0)
+            savedUserAudio.appendChild(tree, nullptr);
+    }
+    ++changeCount;
+}
+
+juce::String BellRoomAudioProcessor::loadUserBells(const juce::Array<juce::File>& files)
+{
+    juce::String error;
+    auto loaded = UserBellSet::fromFiles(files, error);
+    if (loaded.bells.empty())
+        return error.isNotEmpty() ? error : "No sounds found";
+    userBells = std::move(loaded);
+    publishUserBells();
+    return error;
+}
+
+void BellRoomAudioProcessor::clearUserBells()
+{
+    userBells.bells.clear();
+    publishUserBells();
+}
+
+void BellRoomAudioProcessor::setUserBellRoot(int index, double note)
+{
+    if (index < 0 || index >= static_cast<int>(userBells.bells.size()) || !std::isfinite(note))
+        return;
+    userBells.bells[static_cast<size_t>(index)].rootNote = std::clamp(note, 0.0, 127.0);
+    publishUserBells();
+}
+
+juce::String BellRoomAudioProcessor::loadUserSpace(const juce::File& file)
+{
+    juce::String error;
+    auto sound = UserSound::fromFile(file, 12.0, 2, error);
+    if (!sound)
+        return error;
+    spaceReverb.setUserImpulse(sound->audio, sound->sampleRate);
+    juce::ValueTree tree("UserSpace");
+    tree.setProperty("name", sound->name, nullptr);
+    tree.setProperty("audio", sound->packed.toBase64Encoding(), nullptr);
+    userSpace = std::move(sound);
+    {
+        const juce::ScopedLock lock(savedLock);
+        savedUserAudio.removeChild(savedUserAudio.getChildWithName("UserSpace"), nullptr);
+        savedUserAudio.appendChild(tree, nullptr);
+    }
+    updateSpace();
+    ++changeCount;
+    return {};
+}
+
+void BellRoomAudioProcessor::clearUserSpace()
+{
+    userSpace.reset();
+    spaceReverb.clearUserImpulse();
+    const juce::ScopedLock lock(savedLock);
+    savedUserAudio.removeChild(savedUserAudio.getChildWithName("UserSpace"), nullptr);
+    ++changeCount;
+}
+
+void BellRoomAudioProcessor::updateSpace()
+{
+    spaceReverb.select(paramPointers.read().space);
+}
+
+juce::var BellRoomAudioProcessor::getSettings() const
+{
+    auto* o = new juce::DynamicObject();
+    o->setProperty("mpe", synth.mpeEnabled.load());
+    o->setProperty("mpeRange", synth.mpeBendRange.load());
+    o->setProperty("bendRange", synth.bendRange.load());
+    o->setProperty("tuning", synth.tuning.toText());
+    o->setProperty("lowPower3D", lowPower3D);
+    o->setProperty("separateOutputs", separateOutputs.load());
+    o->setProperty("sensorPort", sensor.getPort());
+    return juce::var(o);
+}
+
+void BellRoomAudioProcessor::setSettings(const juce::var& s)
+{
+    auto number = [&s](const char* id, double fallback, double low, double high)
+    {
+        const double value = s.hasProperty(id) ? static_cast<double>(s[id]) : fallback;
+        return std::isfinite(value) ? std::clamp(value, low, high) : fallback;
+    };
+    synth.mpeEnabled = static_cast<bool>(s.getProperty("mpe", false));
+    synth.mpeBendRange = static_cast<float>(number("mpeRange", 48.0, 1.0, 96.0));
+    synth.bendRange = static_cast<float>(number("bendRange", 2.0, 0.0, 24.0));
+    lowPower3D = static_cast<bool>(s.getProperty("lowPower3D", false));
+    separateOutputs = static_cast<bool>(s.getProperty("separateOutputs", false));
+    synth.tuning.fromText(s["tuning"].toString());
+    if (s.hasProperty("sensorPort"))
+        sensor.listen(static_cast<int>(number("sensorPort", 0.0, 0.0, 65535.0)));
+    ++changeCount;
 }
 
 void BellRoomAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
     state.setProperty("currentProgram", currentProgram.load(std::memory_order_relaxed), nullptr);
+    // The phone's port isn't saved: a project shouldn't start listening to the network by itself
+    auto settings = getSettings();
+    settings.getDynamicObject()->removeProperty("sensorPort");
+    state.setProperty("settings", juce::JSON::toString(settings, true), nullptr);
+    {
+        const juce::ScopedLock lock(savedLock);
+        state.removeChild(state.getChildWithName("UserAudio"), nullptr);
+        if (savedUserAudio.getNumChildren() > 0)
+            state.appendChild(savedUserAudio.createCopy(), nullptr);
+    }
     std::unique_ptr<juce::XmlElement> xml(state.createXml());
     copyXmlToBinary(*xml, destData);
 }
@@ -209,7 +392,35 @@ void BellRoomAudioProcessor::setStateInformation(const void* data, int sizeInByt
         auto tree = juce::ValueTree::fromXml(*xmlState);
         if (tree.hasProperty("currentProgram"))
             currentProgram.store(static_cast<int>(tree.getProperty("currentProgram")), std::memory_order_relaxed);
+
+        const auto audio = tree.getChildWithName("UserAudio").createCopy();
+        tree.removeChild(tree.getChildWithName("UserAudio"), nullptr);
+        const auto settings = juce::JSON::parse(tree["settings"].toString());
+
+        // A parameter that the project was saved without gets its default: it didn't exist yet
+        for (auto* p : getParameters())
+            if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*>(p))
+                if (!tree.getChildWithProperty("id", ranged->paramID).isValid())
+                    ranged->setValueNotifyingHost(ranged->getDefaultValue());
         apvts.replaceState(tree);
+
+        setSettings(settings);
+        userBells = UserBellSet::fromTree(audio.getChildWithName("UserBells"));
+        publishUserBells();
+        clearUserSpace();
+        if (const auto saved = audio.getChildWithName("UserSpace"); saved.isValid())
+        {
+            juce::MemoryBlock data;
+            if (data.fromBase64Encoding(saved["audio"].toString()))
+                if (auto sound = UserSound::fromPacked(saved["name"].toString(), data))
+                {
+                    spaceReverb.setUserImpulse(sound->audio, sound->sampleRate);
+                    userSpace = std::move(sound);
+                    const juce::ScopedLock lock(savedLock);
+                    savedUserAudio.appendChild(saved.createCopy(), nullptr);
+                }
+        }
+        updateSpace();
     }
 }
 

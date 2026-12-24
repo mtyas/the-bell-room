@@ -315,6 +315,32 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
 .aud-key.sharp { background: #111814; color: #b7c2b9; border-color: rgba(228,190,111,0.22); }
 .aud-key.active { background: var(--gold); color: #17140d; border-color: #fff; }
 
+/* TOWER */
+#pageTower { padding: 8px 14px 14px; }
+.tower-grid { grid-template-columns: 1fr 1fr; grid-template-rows: 1.2fr 1fr; }
+.hint-line { margin: 0; font-size: 11.5px; line-height: 1.5; color: #c7cfc5; }
+.tower-grid .forge-card { gap: 9px; padding: 12px 14px; overflow-y: auto; }
+.label-line, .button-line, .settings-line, .ring-sync { display: flex; align-items: center; gap: 8px; }
+.label-line { justify-content: space-between; margin-bottom: 4px; }
+.button-line { min-height: 30px; min-width: 0; }
+.button-line .card-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tower-split { display: grid; grid-template-columns: 1fr 116px; gap: 12px; align-items: center; }
+.knob-pair { display: flex; justify-content: space-around; }
+.ring-row { display: grid; grid-template-columns: 206px 1fr; gap: 12px; flex: 1; min-height: 0; }
+.ring-controls { display: flex; flex-direction: column; gap: 7px; }
+.course-wrap { background: #f3ecda; border-radius: 7px; border: 1px solid rgba(228, 190, 111, 0.4); min-width: 0; min-height: 0; overflow: hidden; position: relative; }
+#courseCanvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.user-bells { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 5px; overflow-y: auto; min-height: 0; }
+.user-bell { display: flex; align-items: center; gap: 4px; padding: 4px 6px; background: #131d18; border: 1px solid rgba(255,255,255,0.08); border-radius: 5px; font-size: 11px; }
+.user-bell span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-bell b { color: var(--gold); font: 600 11px ui-monospace, monospace; min-width: 26px; text-align: center; }
+.user-bell button { width: 18px; height: 18px; padding: 0; border: 1px solid rgba(255,255,255,0.14); background: #1e2c25; color: var(--ink); border-radius: 4px; cursor: pointer; }
+.settings-line { font-size: 11px; color: #c7cfc5; min-height: 26px; }
+.settings-line input { width: 58px; height: 24px; background: #0e1612; color: var(--ink); border: 1px solid rgba(255,255,255,0.14); border-radius: 4px; padding: 0 5px; font-size: 11px; user-select: text; -webkit-user-select: text; }
+.settings-line .mini-toggle { min-width: 104px; min-height: 24px; }
+.message { color: #f0b489; }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+
 .sig-tag {
   font: 600 10px ui-monospace, monospace;
   color: var(--gold);

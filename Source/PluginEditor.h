@@ -23,12 +23,17 @@ private:
 
     juce::var handleGetInitialState(const juce::Array<juce::var>& args);
     juce::var buildParamSnapshotVar() const;
+    /** What the page needs besides parameters: settings, tuning, the user's own sounds */
+    juce::var buildExtrasVar() const;
+    void handleCommand(const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion done);
     static std::optional<juce::WebBrowserComponent::Resource> serveEmbeddedResource(const juce::String& urlPath);
 
     BellRoomAudioProcessor& processorRef;
     std::unique_ptr<juce::WebBrowserComponent> webView;
     std::map<std::string, float> lastSentParamValues;
     int lastSentProgram = -1;
+    int lastChangeCount = -1;
+    std::unique_ptr<juce::FileChooser> fileChooser;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BellRoomAudioProcessorEditor)
 };

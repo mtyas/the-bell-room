@@ -113,6 +113,9 @@ target_sources(BellRoomPlugin PRIVATE
     Source/RoomReverb.h
     Source/RoomReverb.cpp
     Source/BellRoomSynth.h
+    Source/ChangeRinger.cpp
+    Source/SpaceReverb.cpp
+    Source/UserAudio.cpp
     Source/BellRoomSynth.cpp
     Source/PluginProcessor.h
     Source/PluginProcessor.cpp
@@ -142,6 +145,7 @@ target_link_libraries(BellRoomPlugin
         juce::juce_audio_formats
         juce::juce_dsp
         juce::juce_gui_extra
+        juce::juce_osc
     PUBLIC
         juce::juce_recommended_config_flags
         juce::juce_recommended_lto_flags
@@ -161,10 +165,14 @@ clap_juce_extensions_plugin(
 # Automated Verification Test Executable
 add_executable(BellRoomTests
     tests/BellRoomTests.cpp
+    tests/FeatureTests.cpp
     Source/SampleBank.cpp
     Source/ShakingEngine.cpp
     Source/ModalBellVoice.cpp
     Source/RoomReverb.cpp
+    Source/ChangeRinger.cpp
+    Source/SpaceReverb.cpp
+    Source/UserAudio.cpp
     Source/BellRoomSynth.cpp
     Source/PluginProcessor.cpp
     Source/PluginEditor.cpp
@@ -175,6 +183,7 @@ target_compile_definitions(BellRoomTests PRIVATE
     JUCE_VST3_CAN_REPLACE_VST2=0
     JUCE_USE_CURL=0
     JUCE_STANDALONE_APPLICATION=1
+    JUCE_MODAL_LOOPS_PERMITTED=1
 )
 
 if(WIN32)
@@ -195,6 +204,7 @@ target_link_libraries(BellRoomTests PRIVATE
     juce::juce_audio_formats
     juce::juce_dsp
     juce::juce_gui_extra
+        juce::juce_osc
     $<$<BOOL:${WIN32}>:juce::juce_webview2>
     juce::juce_recommended_config_flags
 )

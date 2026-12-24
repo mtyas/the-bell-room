@@ -3,9 +3,15 @@
 #include "Parameters.h"
 #include "SampleBank.h"
 #include "ModalBellVoice.h"
+#include "ChangeRinger.h"
+#include "SympatheticBells.h"
+#include "NoteTuning.h"
+#include "MpeInput.h"
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <array>
 #include <atomic>
+#include <bitset>
+#include <utility>
 
 namespace BellRoom
 {
@@ -42,6 +48,25 @@ struct UITelemetry
     std::atomic<int>   activeVoices { 0 };
     std::atomic<float> peakL { 0.0f };
     std::atomic<float> peakR { 0.0f };
+    std::atomic<uint64_t> ringingRow { 0 }; // 4 bits a bell, 0 when nothing rings
+    std::atomic<int>   ringingRowNumber { 0 };
+    std::atomic<int>   technique { 0 };
+    std::atomic<int>   lastBell { 0 };
+};
+
+struct HostClock
+{
+    double bpm = 120.0;
+    bool playing = false;
+    bool hasPosition = false;
+    double quarterNotes = 0.0;
+};
+
+/** Where the bells go: the main stereo pair, then the extra pairs that the host has switched on */
+struct BellOutputs
+{
+    static constexpr int kExtraPairs = 8;
+    std::array<float*, kExtraPairs + 1> left {}, right {};
 };
 
 class BellRoomSynth
@@ -59,13 +84,23 @@ public:
     void pushGuiEvent(const GuiMidiEvent& ev) noexcept;
 
     // Called from audio thread
-    void process(juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& midiMessages,
-                 const SampleBank& bank, const ParamSnapshot& params, double hostBpm) noexcept;
+    void process(const BellOutputs& outputs, int numSamples, const juce::MidiBuffer& midiMessages,
+                 const SampleBank& bank, const ParamSnapshot& params, const HostClock& clock) noexcept;
+    /** The samples are about to be replaced */
+    void dropSamples() noexcept { for (auto& v : voices) v.dropSamples(); }
+    /** True once after a panic */
+    bool takePanic() noexcept { return std::exchange(panicked, false); }
 
     static float computeNoteFrequencyHz(int midiNote, int baseOctave, int tuningMode) noexcept;
     static int mapMidiNoteToBellIndex(int midiNote, int bellCount) noexcept;
 
     UITelemetry telemetry;
+
+    // Settings of this copy of the plugin that aren't part of the sound
+    std::atomic<bool> mpeEnabled { false };
+    std::atomic<float> mpeBendRange { 48.0f }, bendRange { 2.0f };
+    NoteTuning tuning;
+    const ChangeRinger& getRinger() const noexcept { return ringer; }
 
     // Test helper accessors
     int getActiveVoiceCount() const noexcept;
@@ -74,11 +109,17 @@ public:
 private:
     void handleMidiMessage(const juce::MidiMessage& msg, const SampleBank& bank, const ParamSnapshot& params) noexcept;
     void handleGuiEvent(const GuiMidiEvent& ev, const SampleBank& bank, const ParamSnapshot& params) noexcept;
-    void startBellNote(int midiNote, float velocity, int explicitBellIdx,
+    void startBellNote(int midiNote, float velocity, int bellIdx, int channel,
                        const SampleBank& bank, const ParamSnapshot& params) noexcept;
+    void ringBell(const ChangeRinger::Blow& blow, const SampleBank& bank, const ParamSnapshot& params) noexcept;
+    void showStrike(int bellIdx, int midiNote, float velocity) noexcept;
+    void updateBend(ModalBellVoice& v) noexcept;
+    float getNoteFrequency(int midiNote, const ParamSnapshot& params) const noexcept;
+    bool keysRingMethod(const ParamSnapshot& params) const noexcept { return params.ringMethod > 0 && params.ringStart == 1; }
+    int getLowestHeldKey() const noexcept;
     void triggerManualShake(int bellIdx, int midiNote, float velocity,
                             const SampleBank& bank, const ParamSnapshot& params) noexcept;
-    void stopBellNote(int midiNote) noexcept;
+    void stopBellNote(int midiNote, int channel) noexcept;
     void allNotesOff(bool immediate) noexcept;
     ModalBellVoice* allocateVoice(int midiNote, const ParamSnapshot& params) noexcept;
 
@@ -92,6 +133,14 @@ private:
     bool sustainPedal = false;
     float pitchBendSemis = 0.0f;
     std::array<float, 128> polyAftertouchMap {};
+
+    ChangeRinger ringer;
+    SympatheticBells answering;
+    MpeInput mpe;
+    std::bitset<128> heldKeys;     // keys that ring the method instead of a bell
+    int ringingTenor = 60;
+    int technique = 0, lastTechniqueParam = 0;
+    bool panicked = false;
 
     juce::AbstractFifo guiFifo { kFifoCapacity };
     std::array<GuiMidiEvent, kFifoCapacity> guiEventBuffer {};

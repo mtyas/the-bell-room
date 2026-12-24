@@ -5,17 +5,21 @@
 #include "SampleBank.h"
 #include "BellRoomSynth.h"
 #include "RoomReverb.h"
+#include "SpaceReverb.h"
+#include "ShakeSensor.h"
+#include "Handoff.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <atomic>
 
 namespace BellRoom
 {
 
-class BellRoomAudioProcessor : public juce::AudioProcessor
+class BellRoomAudioProcessor : public juce::AudioProcessor,
+                               private juce::Timer
 {
 public:
     BellRoomAudioProcessor();
-    ~BellRoomAudioProcessor() override = default;
+    ~BellRoomAudioProcessor() override { stopTimer(); }
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
@@ -52,7 +56,32 @@ public:
     void triggerGuiNoteOff(int bellIndex, int midiNote);
     void triggerPanic();
 
+    // ---- Message thread
+    /** Makes a set of bells the instrument: its partials, and the clapper, decay and size that suit it */
+    void applyBellSet(int index);
+
+    /** These return a message for the user, empty if all went well */
+    juce::String loadUserBells(const juce::Array<juce::File>& files);
+    void clearUserBells();
+    void setUserBellRoot(int index, double note);
+    const UserBellSet& getUserBells() const noexcept { return userBells; }
+    juce::String loadUserSpace(const juce::File& file);
+    void clearUserSpace();
+    juce::String getUserSpaceName() const { return userSpace.has_value() ? userSpace->name : juce::String(); }
+
+    /** MPE, bend range, tuning, phone shaking and low-power 3D */
+    juce::var getSettings() const;
+    void setSettings(const juce::var& settings);
+    int getSensorPort() const noexcept { return sensor.getPort(); }
+    /** Goes up when the user's sounds or settings change, so that the window can follow */
+    int getChangeCount() const noexcept { return changeCount.load(); }
+
+    /** Takes a new choice of space to the reverb. Runs by itself a few times a second */
+    void updateSpace();
+
 private:
+    void timerCallback() override { updateSpace(); }
+    void publishUserBells();
     void setParamPlainValue(const char* paramID, float plainValue);
 
     juce::AudioProcessorValueTreeState apvts;
@@ -60,7 +89,19 @@ private:
     SampleBank sampleBank;
     BellRoomSynth synth;
     RoomReverb roomReverb;
+    SpaceReverb spaceReverb;
     std::atomic<int> currentProgram { 0 };
+
+    UserBellSet userBells;
+    std::optional<UserSound> userSpace;
+    Handoff<UserBellSet> userBellHandoff;
+    juce::ValueTree savedUserAudio { "UserAudio" };
+    juce::CriticalSection savedLock;
+    ShakeSensor sensor;
+    bool lowPower3D = false;
+    // Off, everything stays in the main pair, even in hosts that switch every output on
+    std::atomic<bool> separateOutputs { false };
+    std::atomic<int> changeCount { 0 };
     juce::Random uiRandom;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(BellRoomAudioProcessor)

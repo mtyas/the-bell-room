@@ -1,5 +1,6 @@
 #pragma once
 
+#include "UserAudio.h"
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <array>
 #include <vector>
@@ -15,7 +16,7 @@ struct SampleRef
     const float* hardData = nullptr;
     int numSamples = 0;
     double sampleRate = 48000.0;
-    int baseMidi = 60;
+    double baseMidi = 60.0;
 };
 
 class SampleBank
@@ -25,6 +26,9 @@ public:
 
     SampleRef getSamplePair(int bankIndex, int targetMidiNote) const noexcept;
     int getLoadedSampleCount() const noexcept { return loadedCount; }
+
+    /** The user's own bells take the place of the built-in ones. Audio thread */
+    void setUserBells(const UserBellSet* bells) noexcept { userBells = bells != nullptr && !bells->bells.empty() ? bells : nullptr; }
 
     static inline float readCubic(const float* data, int numSamples, double pos) noexcept
     {
@@ -61,6 +65,7 @@ private:
     // 3 banks (handbell, glass, bronze) x 3 root pitches (48, 60, 72)
     std::array<std::array<RootPair, 3>, 3> banks;
     int loadedCount = 0;
+    const UserBellSet* userBells = nullptr;
 };
 
 } // namespace BellRoom

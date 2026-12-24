@@ -11,14 +11,15 @@ Welcome to **The Bell Room** by **Matthew Tyas (`mtyas`)**. This guide covers ev
 4. [Page 2: Bell Forge (Sound Designer)](#4-page-2-bell-forge-sound-designer)
 5. [Swinging-Bell Doppler & Virtual Microphone Room](#5-swinging-bell-doppler--virtual-microphone-room)
 6. [Factory Presets](#6-factory-presets)
-7. [DAW & Controller Tips](#7-daw--controller-tips)
+7. [Page 3: Tower](#7-page-3-tower)
+8. [DAW & Controller Tips](#8-daw--controller-tips)
 
 ---
 
 ## 1. Top Toolbar & Workspace Pages
 
-- **Page Tabs (`Stage` | `Bell Forge` | `About`)**: Switch between the 3D performance room, the deep bell synthesizer studio, and the creator/credits page.
-- **Preset Bar (`◀` / Dropdown / `▶`)**: Step through 18 factory presets spanning classic handbells, crystal goblets, church carillons, sleigh bells, Tibetan singing bowls, and dark temple gongs.
+- **Page Tabs (`Stage` | `Bell Forge` | `Tower` | `About`)**: Switch between the 3D performance room, the deep bell synthesizer studio, the page for bell sets, techniques and change ringing, and the creator/credits page.
+- **Preset Bar (`◀` / Dropdown / `▶`)**: Step through 24 factory presets spanning classic handbells, crystal goblets, church carillons, sleigh bells, Tibetan singing bowls, and dark temple gongs.
 - **`✦ Forge Random`**: Generates a musical random bell configuration across Bell Forge parameters.
 - **Bell Count (`8` / `12` / `16`)**: Changes the number of visible bells on the oak table.
 - **Room Lighting (`☀` / `🕯`)**: Toggles between cool Window Daylight and warm Evening Lamp lighting.
@@ -138,10 +139,52 @@ Simulates the subtle acoustic motion of a handbell swinging closer to and furthe
 16. **Tinkerbell Sparkle** — Sparkling upper partials + Accelerando velocity flurry
 17. **Double-Tap Agogo** — Percussive woody/metallic bell + Double-Tap sync
 18. **Expressive Hybrid Choir Bell** — Hybrid Velocity + AT/Mod control with lush shimmer
+19. **English Handbell Choir** — Tuned handbells that answer each other
+20. **Handbells: Martellato** — Short notes struck on the table
+21. **Village Tower** — Tower bells heard in the ringing chamber; try it with a ringing method
+22. **Town Carillon** — Carillon bells in a village church
+23. **Wine Glasses in a Cistern** — Rubbed-glass partials with a very long tail
+24. **Alpine Cowbells** — Clanking velocity shakes
 
 ---
 
-## 7. DAW & Controller Tips
+## 7. Page 3: Tower
+
+![Tower Screenshot](screenshots/tower.png)
+
+### Bell Set
+`As Forged` is the sound you set in Bell Forge. The other eight are families of bells with their own partials: `Handbells`, `Tower Bells`, `Carillon`, `Chimes`, `Glasses`, `Sleigh Bells`, `Cowbells` and `Temple Bowls`. Clicking one also sets the clapper, decay, sample blend and bell size that suit it; change them afterwards as you like. (Automating the *Bell Set* parameter from your DAW changes only the partials.)
+
+- **`Bell Size`**: How much a bell's size follows its note. At `100%` low bells ring long and dark and high ones short. C5 stays the same.
+- **`Answering`**: Undamped bells nearby ring along quietly when a note shares their partials.
+
+### Technique
+`Ring`, `Let Vibrate`, `Thumb Damp`, `Pluck`, `Martellato`, `Martellato Lift`, `Mallet`, `Muted Mallet`, `Echo`, `Tower Swing` and `Gyro`. Switch **`KEYS C0–A♯0`** on to change technique while you play: those eleven keys then pick one each and make no sound (MIDI notes 12 to 22). Moving the Technique control takes over again.
+
+### Change Ringing
+Pick a method and the bells ring it by themselves: rounds, plain hunting, Plain Bob, Grandsire, Stedman, Kent Treble Bob, and the Cambridge, London, Yorkshire and Bristol Surprise methods, on 5 to 12 bells. The sheet shows the plain course with the lines of the treble (red) and bell 2 (blue), and marks the row being rung.
+
+- **When**: `With the host's playback`, `While keys are held` (the lowest key held is the tenor) or `At once`.
+- **`SYNC`**: One bell for each division of the host's tempo. Without it, **`Bell Gap`** sets the time between bells.
+- **`Tenor`**: The note of the lowest bell. **`Uneven`**: how far the striking wanders, as it does with people on the ropes.
+- Loading a preset leaves the ringing settings alone. **Panic (`■`)** stands the bells.
+
+### Your Bells & Spaces
+- **`Load recordings…`**: Up to 12 of your own bells (WAV, AIFF, FLAC, OGG, MP3; the first 12 seconds of each). They replace the built-in sample banks. A note in the file name sets the pitch (`Bell C#5`, `ding 60`, with C4 = 60); otherwise it is worked out from the sound. Two files named `… soft` and `… hard` become one bell that follows velocity. Use `−` and `+` to correct a note, and turn **Sample / Modal Mix** up to hear them.
+- **Space**: `Cathedral`, `Village Church`, `Ringing Chamber`, `Stone Cistern`, or your own impulse response, in place of the Room Model's tail. `Reverb Mix` sets the amount; Room Size, Decay, Damping and Shimmer belong to the Room Model only.
+
+Your sounds are saved inside the project, so it keeps working if the files move. It also makes the project bigger.
+
+### Tuning, MPE & Phone
+- **Tuning**: Built-in scales, your own Scala files (`.scl`, `.kbm`), or an MTS-ESP master. Leave the temperament in Bell Forge on `Equal Temperament` when you use one of these.
+- **`MPE`**: Every note bends and shakes on its own (channels 2–16). **Pitch wheel** sets the range of an ordinary wheel.
+- **`PHONE SHAKING`**: Shake a phone to ring the bell that sounded last. Use any app that sends its accelerometer as OSC messages with three numbers, and give it the address and port shown. `/bell/1` to `/bell/16` with a value from 0 to 1 strikes that bell. While this is on, any device on your network can send to it. It is off by default and is not saved with the project.
+- **`LOW-POWER 3D`**: Half the frames and no shadows on the Stage page.
+- **`SPLIT OUTPUTS`**: Bells 1 to 8 (and 9 to 16) each leave through their own stereo pair, if you have switched that output on in your DAW. They then leave the main output, and the room and reverb with it.
+
+---
+
+## 8. DAW & Controller Tips
 
 - **CLAP Polyphonic Aftertouch**: Use the `.clap` format in Bitwig Studio, REAPER, FL Studio, or Cubase for per-note Poly Aftertouch shaking (`Poly AT` or `Hybrid` mode).
 - **Standard MIDI Keyboards**: Use `Velocity` or `Mod Wheel` (`CC1`) if your controller does not send Poly Aftertouch.
