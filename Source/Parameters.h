@@ -90,6 +90,21 @@ namespace ParamIDs
     inline constexpr const char* micConfig       = "mic_config";
     inline constexpr const char* roomSurface     = "room_surface";
 
+    // Bell sets, handbell techniques, change ringing and spaces
+    inline constexpr const char* bellSet         = "bell_set";
+    inline constexpr const char* sizeTracking    = "size_tracking";
+    inline constexpr const char* technique       = "technique";
+    inline constexpr const char* techniqueKeys   = "technique_keys";
+    inline constexpr const char* sympBells       = "symp_bells";
+    inline constexpr const char* space           = "space";
+    inline constexpr const char* ringMethod      = "ring_method";
+    inline constexpr const char* ringStart       = "ring_start";
+    inline constexpr const char* ringGap         = "ring_gap";
+    inline constexpr const char* ringSync        = "ring_sync";
+    inline constexpr const char* ringDiv         = "ring_div";
+    inline constexpr const char* ringTenor       = "ring_tenor";
+    inline constexpr const char* ringStriking    = "ring_striking";
+
     inline constexpr std::array<const char*, 8> partialIDs = {
         partial1, partial2, partial3, partial4,
         partial5, partial6, partial7, partial8
@@ -179,6 +194,38 @@ enum class RoomSurface
     VelvetStudio
 };
 
+// How a handbell is played. Notes below C1 can choose one from the keyboard, in this order from C0.
+enum class Technique
+{
+    Ring = 0,
+    LetVibrate,
+    ThumbDamp,
+    Pluck,
+    Martellato,
+    MartellatoLift,
+    Mallet,
+    MutedMallet,
+    Echo,
+    TowerSwing,
+    Gyro
+};
+inline constexpr int kNumTechniques = 11;
+inline constexpr int kFirstTechniqueKey = 12;
+
+inline float divisionBeats(int divIdx) noexcept
+{
+    switch (divIdx)
+    {
+        case 0: return 1.0f;        // 1/4
+        case 1: return 0.5f;        // 1/8
+        case 2: return 1.0f / 3.0f; // 1/8T
+        case 3: return 0.25f;       // 1/16
+        case 4: return 1.0f / 6.0f; // 1/16T
+        case 5: return 0.125f;      // 1/32
+        default: return 0.25f;
+    }
+}
+
 struct ParamSnapshot
 {
     float masterGain = 0.78f;
@@ -246,6 +293,27 @@ struct ParamSnapshot
     float micHeight = 1.5f;
     int   micConfig = 1;   // ORTF Stereo
     int   roomSurface = 0; // Wood Parlor
+
+    int   bellSet = 0; // 0: as forged
+    float sizeTracking = 0.0f;
+    int   technique = 0;
+    bool  techniqueKeys = false;
+    float sympBells = 0.0f;
+    int   space = 0; // 0: the room model
+    int   ringMethod = 0;
+    int   ringStart = 0;
+    float ringGap = 220.0f;
+    bool  ringSync = false;
+    int   ringDiv = 3;
+    int   ringTenor = 60;
+    float ringStriking = 0.15f;
+
+    // Filled in for a single note by shapeForNote()
+    float contactScale = 1.0f;
+    float ringLimit = 0.0f;  // seconds; 0 lets the bell ring
+    float tableThump = 0.0f; // the bell is struck on the padded table
+    float noteLevel = 1.0f;
+    bool  echoes = false;
 
     int getVoiceLimit() const
     {
@@ -337,6 +405,20 @@ struct ParamPointers
     std::atomic<float>* micConfig = nullptr;
     std::atomic<float>* roomSurface = nullptr;
 
+    std::atomic<float>* bellSet = nullptr;
+    std::atomic<float>* sizeTracking = nullptr;
+    std::atomic<float>* technique = nullptr;
+    std::atomic<float>* techniqueKeys = nullptr;
+    std::atomic<float>* sympBells = nullptr;
+    std::atomic<float>* space = nullptr;
+    std::atomic<float>* ringMethod = nullptr;
+    std::atomic<float>* ringStart = nullptr;
+    std::atomic<float>* ringGap = nullptr;
+    std::atomic<float>* ringSync = nullptr;
+    std::atomic<float>* ringDiv = nullptr;
+    std::atomic<float>* ringTenor = nullptr;
+    std::atomic<float>* ringStriking = nullptr;
+
     void bind(juce::AudioProcessorValueTreeState& apvts)
     {
         auto p = [&apvts](const char* id) { return apvts.getRawParameterValue(id); };
@@ -406,6 +488,20 @@ struct ParamPointers
         micHeight = p(ParamIDs::micHeight);
         micConfig = p(ParamIDs::micConfig);
         roomSurface = p(ParamIDs::roomSurface);
+
+        bellSet = p(ParamIDs::bellSet);
+        sizeTracking = p(ParamIDs::sizeTracking);
+        technique = p(ParamIDs::technique);
+        techniqueKeys = p(ParamIDs::techniqueKeys);
+        sympBells = p(ParamIDs::sympBells);
+        space = p(ParamIDs::space);
+        ringMethod = p(ParamIDs::ringMethod);
+        ringStart = p(ParamIDs::ringStart);
+        ringGap = p(ParamIDs::ringGap);
+        ringSync = p(ParamIDs::ringSync);
+        ringDiv = p(ParamIDs::ringDiv);
+        ringTenor = p(ParamIDs::ringTenor);
+        ringStriking = p(ParamIDs::ringStriking);
     }
 
     ParamSnapshot read() const
@@ -479,8 +575,30 @@ struct ParamPointers
         s.micHeight = load(micHeight, 1.5f);
         s.micConfig = static_cast<int>(load(micConfig, 1.0f));
         s.roomSurface = static_cast<int>(load(roomSurface, 0.0f));
+
+        s.bellSet = static_cast<int>(load(bellSet, 0.0f));
+        s.sizeTracking = load(sizeTracking, 0.0f) * 0.01f;
+        s.technique = static_cast<int>(load(technique, 0.0f));
+        s.techniqueKeys = load(techniqueKeys, 0.0f) >= 0.5f;
+        s.sympBells = load(sympBells, 0.0f) * 0.01f;
+        s.space = static_cast<int>(load(space, 0.0f));
+        s.ringMethod = static_cast<int>(load(ringMethod, 0.0f));
+        s.ringStart = static_cast<int>(load(ringStart, 0.0f));
+        s.ringGap = load(ringGap, 220.0f);
+        s.ringSync = load(ringSync, 0.0f) >= 0.5f;
+        s.ringDiv = static_cast<int>(load(ringDiv, 3.0f));
+        s.ringTenor = static_cast<int>(load(ringTenor, 60.0f));
+        s.ringStriking = load(ringStriking, 15.0f) * 0.01f;
         return s;
     }
+};
+
+// In the order of kRingingMethods (ChangeRinger.h)
+inline constexpr std::array<const char*, 22> kRingingMethodNames {
+    "Rounds on 6", "Rounds on 8", "Plain Hunt on 6", "Plain Hunt on 8", "Plain Bob Doubles", "Plain Bob Minor",
+    "Plain Bob Triples", "Plain Bob Major", "Plain Bob Royal", "Plain Bob Maximus", "Grandsire Doubles", "Grandsire Triples",
+    "Grandsire Caters", "Stedman Doubles", "Stedman Triples", "Kent Treble Bob Minor", "Kent Treble Bob Major",
+    "Cambridge Surprise Minor", "Cambridge Surprise Major", "London Surprise Minor", "Yorkshire Surprise Major", "Bristol Surprise Major"
 };
 
 inline juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
@@ -594,6 +712,26 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
     addF(ParamIDs::micHeight, "Mic Height", 0.3f, 3.5f, 0.01f, 1.5f, 1.0f, "m");
     addC(ParamIDs::micConfig, "Mic Configuration", { "XY Coincident", "ORTF Stereo", "Spaced A/B", "Mid-Side", "Binaural" }, 1);
     addC(ParamIDs::roomSurface, "Room Material", { "Wood Parlor", "Stone Chapel", "Concert Hall", "Velvet Studio" }, 0);
+
+    // Added after 1.0.0: new parameters go at the end, so that old projects keep their automation
+    addC(ParamIDs::bellSet, "Bell Set", { "As Forged", "English Handbells", "Tower Bells", "Carillon", "Orchestral Chimes",
+                                          "Crystal Glasses", "Sleigh Bells", "Cowbells", "Temple Bowls" }, 0);
+    addF(ParamIDs::sizeTracking, "Bell Size Tracking", 0.0f, 100.0f, 0.1f, 0.0f, 1.0f, "%");
+    addC(ParamIDs::technique, "Handbell Technique", { "Ring", "Let Vibrate", "Thumb Damp", "Pluck", "Martellato", "Martellato Lift",
+                                                      "Mallet", "Muted Mallet", "Echo", "Tower Swing", "Gyro" }, 0);
+    addB(ParamIDs::techniqueKeys, "Technique Keys", false);
+    addF(ParamIDs::sympBells, "Answering Bells", 0.0f, 100.0f, 0.1f, 0.0f, 1.0f, "%");
+    addC(ParamIDs::space, "Space", { "Room Model", "Cathedral", "Village Church", "Ringing Chamber", "Stone Cistern", "My Impulse" }, 0);
+    juce::StringArray methods { "Off" };
+    for (const auto* name : kRingingMethodNames)
+        methods.add(name);
+    addC(ParamIDs::ringMethod, "Ringing Method", methods, 0);
+    addC(ParamIDs::ringStart, "Ringing Starts", { "With the Host", "While Keys Are Held", "At Once" }, 1);
+    addF(ParamIDs::ringGap, "Time Between Bells", 60.0f, 800.0f, 1.0f, 220.0f, 0.6f, "ms");
+    addB(ParamIDs::ringSync, "Ringing Tempo Sync", false);
+    addC(ParamIDs::ringDiv, "Ringing Division", { "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32" }, 3);
+    addI(ParamIDs::ringTenor, "Tenor Note", 36, 84, 60);
+    addF(ParamIDs::ringStriking, "Uneven Striking", 0.0f, 100.0f, 0.1f, 15.0f, 1.0f, "%");
 
     return { params.begin(), params.end() };
 }

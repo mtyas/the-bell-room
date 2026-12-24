@@ -684,9 +684,27 @@ export class BellScene {
     }
   }
 
+  /** Nothing is drawn while another page is open */
+  setVisible(visible) {
+    this.active = visible;
+    if (visible) this.wake();
+  }
+
+  /** Half the frames, one pixel per point and no shadows */
+  setLowPower(on) {
+    if (on === !!this.lowPower) return;
+    this.lowPower = on;
+    this.renderer.setPixelRatio(on ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.shadowMap.enabled = !on;
+    this.scene.traverse(o => {
+      for (const m of [o.material].flat()) if (m) m.needsUpdate = true;
+    });
+    this.resize();
+  }
+
   wake() {
-    this.dirty = 90;
-    if (!this.frame && !this.contextLost) {
+    this.dirty = this.lowPower ? 20 : 90;
+    if (this.active && !this.frame && !this.contextLost) {
       this.frame = requestAnimationFrame(t => this.animate(t));
     }
   }
@@ -694,6 +712,10 @@ export class BellScene {
   animate(now) {
     this.frame = 0;
     if (!this.active || this.contextLost) return;
+    if (this.lowPower && this.last && now - this.last < 32) {
+      this.frame = requestAnimationFrame(t => this.animate(t));
+      return;
+    }
     const dt = Math.min(0.05, (now - (this.last || now)) / 1000);
     this.last = now;
     const a = 1 - Math.exp(-dt * 14);

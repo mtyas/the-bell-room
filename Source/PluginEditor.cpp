@@ -73,6 +73,8 @@ BellRoomAudioProcessorEditor::BellRoomAudioProcessorEditor(BellRoomAudioProcesso
                 if (auto* param = processorRef.getAPVTS().getParameter(id))
                 {
                     const float norm = param->convertTo0to1(plainVal);
+                    const EditHistory::Scope step(processorRef.getHistory());
+                    processorRef.getHistory().touch(id);
                     param->setValueNotifyingHost(norm);
                     lastSentParamValues[id.toStdString()] = plainVal;
                 }
@@ -84,7 +86,10 @@ BellRoomAudioProcessorEditor::BellRoomAudioProcessorEditor(BellRoomAudioProcesso
             if (args.size() >= 1)
             {
                 if (auto* param = processorRef.getAPVTS().getParameter(args[0].toString()))
+                {
+                    processorRef.getHistory().begin();
                     param->beginChangeGesture();
+                }
             }
             completion({});
         })
@@ -93,7 +98,10 @@ BellRoomAudioProcessorEditor::BellRoomAudioProcessorEditor(BellRoomAudioProcesso
             if (args.size() >= 1)
             {
                 if (auto* param = processorRef.getAPVTS().getParameter(args[0].toString()))
+                {
                     param->endChangeGesture();
+                    processorRef.getHistory().end();
+                }
             }
             completion({});
         })
@@ -131,6 +139,10 @@ BellRoomAudioProcessorEditor::BellRoomAudioProcessorEditor(BellRoomAudioProcesso
             processorRef.triggerPanic();
             completion({});
         })
+        .withNativeFunction("command", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion)
+        {
+            handleCommand(args, std::move(completion));
+        })
         .withNativeFunction("openExternalUrl", [](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion)
         {
             if (args.size() >= 1)
@@ -161,6 +173,7 @@ BellRoomAudioProcessorEditor::BellRoomAudioProcessorEditor(BellRoomAudioProcesso
 BellRoomAudioProcessorEditor::~BellRoomAudioProcessorEditor()
 {
     stopTimer();
+    processorRef.getHistory().finish();
 }
 
 void BellRoomAudioProcessorEditor::paint(juce::Graphics& g)
@@ -217,9 +230,138 @@ juce::var BellRoomAudioProcessorEditor::buildParamSnapshotVar() const
     return juce::var(obj);
 }
 
+juce::var BellRoomAudioProcessorEditor::buildExtrasVar() const
+{
+    auto* root = new juce::DynamicObject();
+    root->setProperty("settings", processorRef.getSettings());
+
+    const auto& tuning = processorRef.getSynth().tuning;
+    root->setProperty("tuningName", tuning.isActive() || tuning.getName() != "Standard" ? tuning.getName() : juce::String("Standard"));
+    root->setProperty("followsMts", tuning.followsMts());
+    root->setProperty("mtsConnected", tuning.isMtsConnected());
+    juce::Array<juce::var> scales;
+    for (const auto& scale : NoteTuning::getBuiltIns())
+        scales.add(scale.name);
+    root->setProperty("scales", scales);
+
+    juce::Array<juce::var> bells;
+    for (const auto& bell : processorRef.getUserBells().bells)
+    {
+        auto* b = new juce::DynamicObject();
+        b->setProperty("name", bell.name);
+        b->setProperty("root", bell.rootNote);
+        b->setProperty("layers", bell.hard.audio.getNumSamples() > 0 ? 2 : 1);
+        bells.add(juce::var(b));
+    }
+    root->setProperty("userBells", bells);
+    root->setProperty("userSpace", processorRef.getUserSpaceName());
+
+    juce::Array<juce::var> addresses;
+    for (const auto& address : juce::IPAddress::getAllAddresses(false))
+        if (!address.toString().startsWith("127.") && !address.toString().startsWith("169.254."))
+            addresses.add(address.toString());
+    root->setProperty("addresses", addresses);
+    return juce::var(root);
+}
+
+void BellRoomAudioProcessorEditor::handleCommand(const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion done)
+{
+    const auto name = args.isEmpty() ? juce::String() : args[0].toString();
+    const auto value = args.size() > 1 ? args[1] : juce::var();
+    // Every command answers with a message for the user, empty if there is nothing to say
+    auto choose = [this, &done](const juce::String& title, const juce::String& types, bool several, std::function<juce::String(const juce::Array<juce::File>&)> use)
+    {
+        fileChooser = std::make_unique<juce::FileChooser>(title, juce::File(), types);
+        const int flags = juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
+                          | (several ? juce::FileBrowserComponent::canSelectMultipleItems : 0);
+        fileChooser->launchAsync(flags, [done, use = std::move(use)](const juce::FileChooser& chooser)
+        {
+            const auto files = chooser.getResults();
+            done(files.isEmpty() ? juce::String() : use(files));
+        });
+    };
+    const juce::String soundTypes("*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
+
+    if (name == "undo")
+        processorRef.getHistory().undo();
+    else if (name == "redo")
+        processorRef.getHistory().redo();
+    else if (name == "compare")
+        processorRef.getABCompare().toggle();
+    else if (name == "copyToOther")
+        processorRef.getABCompare().copyToOther();
+    else if (name == "bellSet")
+        processorRef.applyBellSet(static_cast<int>(value));
+    else if (name == "course")
+    {
+        juce::StringArray rows;
+        const int method = static_cast<int>(value);
+        if (method > 0 && method <= static_cast<int>(kRingingMethods.size()))
+        {
+            const auto& course = processorRef.getSynth().getRinger().getCourse(method);
+            for (const auto& row : course.rows)
+            {
+                juce::String text;
+                for (int i = 0; i < course.bells; ++i)
+                    text << juce::String("1234567890ET").substring(row[static_cast<size_t>(i)], row[static_cast<size_t>(i)] + 1);
+                rows.add(text);
+            }
+        }
+        return done(rows);
+    }
+    else if (name == "loadBells")
+        return choose("Choose recordings of bells", soundTypes, true, [this](const auto& files) { return processorRef.loadUserBells(files); });
+    else if (name == "clearBells")
+        processorRef.clearUserBells();
+    else if (name == "bellRoot" && args.size() > 2)
+        processorRef.setUserBellRoot(static_cast<int>(value), static_cast<double>(args[2]));
+    else if (name == "loadSpace")
+        return choose("Choose an impulse response", soundTypes, false, [this](const auto& files) { return processorRef.loadUserSpace(files.getFirst()); });
+    else if (name == "clearSpace")
+        processorRef.clearUserSpace();
+    else if (name == "loadTuning")
+        return choose("Choose a Scala scale or keyboard map", "*.scl;*.kbm", false, [this](const auto& files)
+        {
+            auto& tuning = processorRef.getSynth().tuning;
+            const auto file = files.getFirst();
+            const auto error = file.hasFileExtension("kbm") ? tuning.setKeyboardMap(file.loadFileAsString())
+                                                            : tuning.setScale(file.loadFileAsString(), file.getFileNameWithoutExtension());
+            processorRef.setSettings(processorRef.getSettings());
+            return error;
+        });
+    else if (name == "tuning")
+    {
+        auto& tuning = processorRef.getSynth().tuning;
+        if (value.toString() == "Standard")
+            tuning.setStandard();
+        for (const auto& scale : NoteTuning::getBuiltIns())
+            if (value.toString() == scale.name)
+                tuning.setScale(NoteTuning::toScale(scale), scale.name);
+        processorRef.setSettings(processorRef.getSettings());
+    }
+    else if (name == "followMts")
+    {
+        processorRef.getSynth().tuning.setFollowsMts(static_cast<bool>(value));
+        processorRef.setSettings(processorRef.getSettings());
+    }
+    else if (name == "settings" && value.isObject())
+    {
+        // Only what the page sends changes
+        const auto settings = processorRef.getSettings();
+        for (const auto& property : value.getDynamicObject()->getProperties())
+            settings.getDynamicObject()->setProperty(property.name, property.value);
+        processorRef.setSettings(settings);
+        const int port = static_cast<int>(settings["sensorPort"]);
+        if (port != 0 && processorRef.getSensorPort() != port)
+            return done("Port " + juce::String(port) + " is already in use");
+    }
+    done(juce::String());
+}
+
 juce::var BellRoomAudioProcessorEditor::handleGetInitialState(const juce::Array<juce::var>&)
 {
     auto* root = new juce::DynamicObject();
+    root->setProperty("extras", buildExtrasVar());
 
     root->setProperty("params", buildParamSnapshotVar());
     root->setProperty("currentPreset", processorRef.getCurrentProgram());
@@ -268,7 +410,23 @@ void BellRoomAudioProcessorEditor::timerCallback()
     dspObj->setProperty("peakL", static_cast<double>(tel.peakL.load(std::memory_order_relaxed)));
     dspObj->setProperty("peakR", static_cast<double>(tel.peakR.load(std::memory_order_relaxed)));
 
+    dspObj->setProperty("canUndo", processorRef.getHistory().canUndo());
+    dspObj->setProperty("canRedo", processorRef.getHistory().canRedo());
+    dspObj->setProperty("showsB", processorRef.getABCompare().isB());
+    dspObj->setProperty("technique", tel.technique.load(std::memory_order_relaxed));
+    dspObj->setProperty("ringRow", tel.ringingRowNumber.load(std::memory_order_relaxed));
+    juce::String row;
+    for (auto packed = tel.ringingRow.load(std::memory_order_relaxed); packed != 0; packed >>= 4)
+        row << juce::String("?1234567890ET").substring(static_cast<int>(packed & 15), static_cast<int>(packed & 15) + 1);
+    dspObj->setProperty("ringBells", row);
+
     webView->emitEventIfBrowserIsVisible("dspState", juce::var(dspObj));
+
+    if (const int count = processorRef.getChangeCount(); count != lastChangeCount)
+    {
+        lastChangeCount = count;
+        webView->emitEventIfBrowserIsVisible("extras", buildExtrasVar());
+    }
 
     // 2) Detect host-automated parameter or program changes
     auto* changedObj = new juce::DynamicObject();

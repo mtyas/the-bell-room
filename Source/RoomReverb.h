@@ -15,7 +15,8 @@ public:
     void prepare(double newSampleRate) noexcept;
     void reset() noexcept;
 
-    void processBlock(float* left, float* right, int numSamples, const ParamSnapshot& params) noexcept;
+    void processBlock(float* left, float* right, int numSamples, const ParamSnapshot& params,
+                      const float* spaceLeft = nullptr, const float* spaceRight = nullptr) noexcept;
 
 private:
     static constexpr int kNumFdn = 8;

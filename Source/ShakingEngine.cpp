@@ -3,23 +3,6 @@
 namespace BellRoom
 {
 
-namespace
-{
-    inline float divisionBeats(int divIdx) noexcept
-    {
-        switch (divIdx)
-        {
-            case 0: return 1.0f;        // 1/4
-            case 1: return 0.5f;        // 1/8
-            case 2: return 1.0f / 3.0f; // 1/8T
-            case 3: return 0.25f;       // 1/16
-            case 4: return 1.0f / 6.0f; // 1/16T
-            case 5: return 0.125f;      // 1/32
-            default: return 0.25f;
-        }
-    }
-}
-
 void ShakingEngine::prepare(double newSampleRate) noexcept
 {
     sampleRate = std::max(8000.0, newSampleRate);

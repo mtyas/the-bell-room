@@ -13,6 +13,8 @@
 
 using namespace BellRoom;
 
+bool runFeatureTests(const juce::String& part); // FeatureTests.cpp
+
 namespace
 {
     void setParam(BellRoomAudioProcessor& proc, const char* id, float plain)
@@ -80,9 +82,13 @@ namespace
     }
 }
 
-int main()
+int main(int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
+
+    // With an argument, only that part of the feature tests: "ringing", "spaces"...
+    if (argc > 1)
+        return runFeatureTests(argv[1]) ? 0 : 1;
 
     // 1. Embedded SampleBank verification
     {
@@ -188,11 +194,11 @@ int main()
                 ("Shaking algorithm " + std::to_string(algo) + " renders finite, non-silent, bounded audio").c_str());
     }
 
-    // 6. All 18 Factory Presets & Bell Forge extremes + multi-sample-rate check
+    // 6. All Factory Presets & Bell Forge extremes + multi-sample-rate check
     {
         BellRoomAudioProcessor proc;
         const int nPresets = proc.getNumPrograms();
-        require(nPresets == 18, "18 factory presets available");
+        require(nPresets == 24, "24 factory presets available");
 
         for (int p = 0; p < nPresets; ++p)
         {
@@ -527,6 +533,9 @@ int main()
                     "8-note Dark Temple Gong chord with Mod Wheel stays clean without clipping");
         }
     }
+
+    // 7c. Bell sets, techniques, change ringing, own sounds, spaces, outputs, MPE, tuning, phone
+    require(runFeatureTests({}), "Bell sets, techniques, ringing and the rest of the newer features");
 
     // 8. Dynamic binary verification of built CLAP & VST3 plugins
     {

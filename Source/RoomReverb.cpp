@@ -123,7 +123,8 @@ void RoomReverb::reset() noexcept
     peakLimEnv = 0.0f;
 }
 
-void RoomReverb::processBlock(float* left, float* right, int numSamples, const ParamSnapshot& params) noexcept
+void RoomReverb::processBlock(float* left, float* right, int numSamples, const ParamSnapshot& params,
+                              const float* spaceLeft, const float* spaceRight) noexcept
 {
     // 1) Virtual Room Geometry (scaled by reverb_size)
     const float roomW = 5.0f + params.reverbSize * 13.0f;  // 5..18 m (x in [-roomW/2, +roomW/2])
@@ -346,7 +347,13 @@ void RoomReverb::processBlock(float* left, float* right, int numSamples, const P
         // Diffuse FDN Late Reverb + Octave Shimmer
         float lateRevL = 0.0f;
         float lateRevR = 0.0f;
-        if (wetGain > 0.001f)
+        if (spaceLeft != nullptr)
+        {
+            // A convolved space takes the place of the room's own tail
+            lateRevL = spaceLeft[i];
+            lateRevR = spaceRight[i];
+        }
+        else if (wetGain > 0.001f)
         {
             const float pdL = readLinearWrap(preDelayL, preDelayWrite, preDelaySamples) * 0.75f + earlyL * 0.25f;
             const float pdR = readLinearWrap(preDelayR, preDelayWrite, preDelaySamples) * 0.75f + earlyR * 0.25f;

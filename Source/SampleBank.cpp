@@ -55,6 +55,23 @@ SampleBank::SampleBank()
 
 SampleRef SampleBank::getSamplePair(int bankIndex, int targetMidiNote) const noexcept
 {
+    if (userBells != nullptr)
+    {
+        const UserBell* nearest = &userBells->bells.front();
+        for (const auto& bell : userBells->bells)
+            if (std::abs(bell.rootNote - targetMidiNote) < std::abs(nearest->rootNote - targetMidiNote))
+                nearest = &bell;
+        const bool both = nearest->hard.audio.getNumSamples() > 0 && nearest->hard.sampleRate == nearest->soft.sampleRate;
+        const auto& hard = both ? nearest->hard : nearest->soft;
+        SampleRef ref;
+        ref.softData = nearest->soft.audio.getReadPointer(0);
+        ref.hardData = hard.audio.getReadPointer(0);
+        ref.numSamples = std::min(nearest->soft.audio.getNumSamples(), hard.audio.getNumSamples());
+        ref.sampleRate = nearest->soft.sampleRate;
+        ref.baseMidi = nearest->rootNote;
+        return ref;
+    }
+
     const int b = std::clamp(bankIndex, 0, 2);
 
     int bestRootIdx = 1;

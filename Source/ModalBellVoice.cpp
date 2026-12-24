@@ -127,10 +127,19 @@ void ModalBellVoice::reset() noexcept
 
 void ModalBellVoice::startNote(int midiNoteNumber, float targetFrequencyHz, float velocity,
                                int visualBellIdx, uint64_t ageCounter,
-                               const SampleBank& bank, const ParamSnapshot& params) noexcept
+                               const SampleBank& bank, const ParamSnapshot& hostParams,
+                               Technique howToPlay, bool rung) noexcept
 {
     active = true;
     midiNote = midiNoteNumber;
+    technique = howToPlay;
+    rungByMethod = rung;
+    channel = 0;
+    const ParamSnapshot params = shape(hostParams);
+    thumpEnv = 0.0f;
+    echoLevel = echoGain = 1.0f;
+    samplesToTouch = 0.0;
+    touchSamples = 0;
     visualBellIndex = visualBellIdx;
     noteAge = ageCounter;
     baseFreqHz = std::max(20.0f, targetFrequencyHz);
@@ -179,14 +188,17 @@ void ModalBellVoice::startNote(int midiNoteNumber, float targetFrequencyHz, floa
 
 void ModalBellVoice::setupPartials(const ParamSnapshot& params, float velocity) noexcept
 {
-    const auto& spec = getMaterialSpec(params.materialPreset);
+    const auto& forged = getMaterialSpec(params.materialPreset);
+    const BellSet* set = params.bellSet > 0 ? &getBellSet(params.bellSet) : nullptr;
+    const auto& ratios = set != nullptr ? set->ratios : forged.ratios;
+    const auto& baseAmps = set != nullptr ? set->amps : forged.baseAmps;
     const float bendMul = std::pow(2.0f, pitchBendSemis / 12.0f);
     const float nyquistLimit = static_cast<float>(sampleRate * 0.45);
 
     for (int k = 0; k < kNumPartials; ++k)
     {
-        float ratio = spec.ratios[k];
-        if (k == 2)
+        float ratio = ratios[k];
+        if (k == 2 && (set == nullptr || set->hasTierce))
         {
             const float targetMinor = 1.148f;
             const float targetMajor = 1.298f;
@@ -199,6 +211,8 @@ void ModalBellVoice::setupPartials(const ParamSnapshot& params, float velocity) 
         {
             ratio = std::pow(ratio, params.inharmonicity);
         }
+        if (set != nullptr && k != 1)
+            ratio *= std::exp2(getBellOffsetCents(params.bellSet, midiNote, k, set->individualityCents) / 1200.0f);
 
         partials[k].ratio = ratio;
 
@@ -216,7 +230,7 @@ void ModalBellVoice::setupPartials(const ParamSnapshot& params, float velocity) 
 
         const float brightTilt = (k >= 2) ? (0.45f + 1.15f * params.brightness) : 1.0f;
         const float velBright = (k >= 3) ? (0.55f + 0.65f * velocity) : 1.0f;
-        partials[k].amp = spec.baseAmps[k] * sculptGain * brightTilt * velBright;
+        partials[k].amp = baseAmps[k] * sculptGain * brightTilt * velBright;
         partials[k].enabled = (partials[k].amp > 0.0005f);
 
         const float warbleBeatHz = params.warbleDepth * params.warbleRate * (0.35f + 0.25f * static_cast<float>(k % 4));
@@ -231,7 +245,7 @@ void ModalBellVoice::setupPartials(const ParamSnapshot& params, float velocity) 
         partials[k].sinR = static_cast<float>(std::sin(wR));
 
         const float ratioDamp = std::pow(std::max(1.0f, ratio), 0.25f + params.hfDamp * 1.15f);
-        const float partialDecaySec = std::max(0.06f, params.modalDecay / ratioDamp);
+        const float partialDecaySec = std::max(params.ringLimit > 0.0f ? 0.02f : 0.06f, params.modalDecay / ratioDamp);
         partials[k].decayStep = static_cast<float>(std::exp(-4.6 / (static_cast<double>(partialDecaySec) * sampleRate)));
 
         // Fast-decaying bell-metal transient sparkle (20-55 ms) on upper modes for unified crisp articulation
@@ -258,6 +272,7 @@ void ModalBellVoice::setupPartials(const ParamSnapshot& params, float velocity) 
     }
 
     cachedMaterial = params.materialPreset;
+    cachedBellSet = params.bellSet;
     cachedInharm = params.inharmonicity;
     cachedTierce = params.tierceTune;
     cachedWarbleDepth = params.warbleDepth;
@@ -294,7 +309,7 @@ void ModalBellVoice::exciteModal(float velocity, const ParamSnapshot& params, bo
         ? (params.attackMs - 4.0f) * 0.45f
         : 0.0f;
     const float randDurationScale = 0.88f + 0.24f * nextUnitRand();
-    const float contactMs = std::clamp((baseContactMs * velTighten + extraAttack) * randDurationScale, 0.35f, 220.0f);
+    const float contactMs = std::clamp((baseContactMs * velTighten + extraAttack) * randDurationScale * params.contactScale, 0.35f, 220.0f);
 
     const double contactSamples = std::max(8.0, static_cast<double>(contactMs) * 0.001 * sampleRate);
     contactProgress = 0.0;
@@ -498,7 +513,8 @@ void ModalBellVoice::triggerStrike(float velocity, const SampleBank& bank, const
     // 1) Sample Layer: crisp immediate natural attack + subtle organic strike-to-strike drift
     if (params.sampleMix > 0.005f)
     {
-        const float effectiveMidi = static_cast<float>(midiNote + params.baseOctave * 12) + params.samplePitchOffset;
+        // From the note's real pitch, so that the sample stays in tune with the partials in every temperament
+        const float effectiveMidi = 69.0f + 12.0f * std::log2(baseFreqHz / 440.0f) + params.samplePitchOffset;
         const int shiftedMidi = std::clamp(static_cast<int>(std::round(effectiveMidi)), 12, 120);
         const auto ref = bank.getSamplePair(params.sampleBank, shiftedMidi);
         if (ref.softData != nullptr && ref.hardData != nullptr && ref.numSamples > 2)
@@ -512,8 +528,8 @@ void ModalBellVoice::triggerStrike(float velocity, const SampleBank& bank, const
 
             const float humanScale = 0.55f + 0.75f * params.shakeHumanize;
             const float microCents = (nextUnitRand() * 2.0f - 1.0f) * 3.0f * humanScale;
-            const double targetFreq = 440.0 * std::pow(2.0, (static_cast<double>(effectiveMidi) + static_cast<double>(pitchBendSemis) + static_cast<double>(microCents) * 0.01 - 69.0) / 12.0);
-            const double baseRootFreq = 440.0 * std::pow(2.0, (static_cast<double>(ref.baseMidi) - 69.0) / 12.0);
+            const double targetFreq = 440.0 * std::pow(2.0, (static_cast<double>(effectiveMidi) + static_cast<double>(microCents) * 0.01 - 69.0) / 12.0);
+            const double baseRootFreq = 440.0 * std::pow(2.0, (ref.baseMidi - 69.0) / 12.0);
             const double pitchRatio = targetFreq / baseRootFreq;
 
             const float hardnessBias = (params.strikeHardness - 0.5f) * 0.7f;
@@ -551,6 +567,23 @@ void ModalBellVoice::triggerStrike(float velocity, const SampleBank& bank, const
 
     // 3) Clapper & Pitch-Locked Shimmer
     triggerExciter(currentVelocity, params, isInitial);
+
+    // 4) The table under a martellato
+    if (params.tableThump > 0.0f)
+    {
+        thumpEnv = params.tableThump * currentVelocity * 0.30f;
+        thumpDecay = static_cast<float>(std::exp(-1.0 / (0.016 * sampleRate)));
+        thumpPhase = 0.0f;
+        thumpStep = static_cast<float>(kTwoPi * (105.0 + 30.0 * nextUnitRand()) / sampleRate);
+    }
+
+    // 5) The first touch of an echo comes half a beat after the strike
+    if (params.echoes)
+    {
+        samplesToTouch = -1.0;
+        echoLevel = 1.0f;
+        touchSamples = 0;
+    }
 }
 
 void ModalBellVoice::stopNote(bool sustainPedalDown) noexcept
@@ -564,14 +597,18 @@ void ModalBellVoice::setSustain(bool down) noexcept
 }
 
 bool ModalBellVoice::renderNextBlock(float* outL, float* outR, int numSamples,
-                                     const SampleBank& bank, const ParamSnapshot& params, double hostBpm,
+                                     const SampleBank& bank, const ParamSnapshot& hostParams, double hostBpm,
                                      uint32_t& outStrikeIncrements, float& outLastStrikeVel,
                                      float& outShakeEnergy, bool& outHeld) noexcept
 {
     if (!active)
         return false;
 
-    if (cachedMaterial != params.materialPreset ||
+    const ParamSnapshot params = shape(hostParams);
+    const double bend = std::exp2(static_cast<double>(pitchBendSemis) / 12.0);
+
+    if (cachedBellSet != params.bellSet ||
+        cachedMaterial != params.materialPreset ||
         std::abs(cachedInharm - params.inharmonicity) > 0.002f ||
         std::abs(cachedTierce - params.tierceTune) > 0.005f ||
         std::abs(cachedWarbleDepth - params.warbleDepth) > 0.005f ||
@@ -610,6 +647,7 @@ bool ModalBellVoice::renderNextBlock(float* outL, float* outR, int numSamples,
     float blockPeak = 0.0f;
     const float tiltCoeff = static_cast<float>(std::exp(-kTwoPi * std::min(8000.0, static_cast<double>(cutoff)) / sampleRate));
     const float dtSec = static_cast<float>(1.0 / sampleRate);
+    const float echoSmoothing = 1.0f - static_cast<float>(std::exp(-1.0 / (0.006 * sampleRate)));
 
     // Coupled Doppler Vibrato + Tremolo parameters
     const float dopplerAmt = std::clamp(params.dopplerAmount, 0.0f, 1.0f);
@@ -663,7 +701,7 @@ bool ModalBellVoice::renderNextBlock(float* outL, float* outR, int numSamples,
                 }
 
                 sampleOut += val;
-                slot.position += slot.rate;
+                slot.position += slot.rate * bend;
                 slot.env *= sampleDecayCoeff;
                 if (slot.position >= static_cast<double>(slot.numSamples - 2) || slot.env < 0.00015f)
                     slot.playing = false;
@@ -832,6 +870,14 @@ bool ModalBellVoice::renderNextBlock(float* outL, float* outR, int numSamples,
                 sm.active = false;
         }
 
+        if (thumpEnv > 1e-5f)
+        {
+            thumpPhase += thumpStep;
+            thumpNoise += 0.06f * ((nextUnitRand() * 2.0f - 1.0f) - thumpNoise);
+            exciterMono += thumpEnv * (std::sin(thumpPhase) + 1.6f * thumpNoise);
+            thumpEnv *= thumpDecay;
+        }
+
         // Blend Sample + Modal + Exciter
         float sigL = sampleOut * sampleWeight + modalL * modalWeight + exciterMono;
         float sigR = sampleOut * sampleWeight + modalR * modalWeight + exciterMono;
@@ -893,6 +939,27 @@ bool ModalBellVoice::renderNextBlock(float* outL, float* outR, int numSamples,
             sigR = sigR + (satR - sigR) * params.saturation;
         }
 
+        if (params.echoes)
+        {
+            const double touchInterval = 30.0 / std::clamp(hostBpm, 40.0, 300.0) * sampleRate;
+            if (samplesToTouch < 0.0)
+                samplesToTouch = touchInterval;
+            if ((samplesToTouch -= 1.0) <= 0.0)
+            {
+                samplesToTouch = touchInterval;
+                echoLevel *= 0.62f;
+                touchSamples = static_cast<int>(0.055 * sampleRate);
+            }
+            const float target = touchSamples > 0 ? echoLevel * 0.22f : echoLevel;
+            touchSamples = std::max(0, touchSamples - 1);
+            echoGain += echoSmoothing * (target - echoGain);
+            sigL *= echoGain;
+            sigR *= echoGain;
+        }
+
+        sigL *= params.noteLevel;
+        sigR *= params.noteLevel;
+
         // 8) Hand Damp envelope on release
         if (noteIsReleased && params.handDamp > 0.02f)
         {
@@ -926,7 +993,7 @@ bool ModalBellVoice::renderNextBlock(float* outL, float* outR, int numSamples,
     outHeld = shaker.isNoteHeldOrSustained();
 
     const bool anySlotPlaying = sampleSlots[0].playing || sampleSlots[1].playing;
-    if (blockPeak < 1e-5f && !anySlotPlaying && !outHeld && contactProgress >= 1.0 && !clapperActive)
+    if (blockPeak < 1e-5f && !anySlotPlaying && !outHeld && contactProgress >= 1.0 && !clapperActive && thumpEnv <= 1e-5f)
     {
         silenceCounter += numSamples;
         if (silenceCounter > static_cast<int>(sampleRate * 0.08))

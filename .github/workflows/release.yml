@@ -4,6 +4,7 @@ on:
   push:
     branches: [ main ]
     tags: [ 'v*' ]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -20,10 +21,12 @@ jobs:
         run: cmake -B build -G "Visual Studio 17 2022" -A x64
 
       - name: Build CLAP, VST3, Standalone & Tests
-        run: cmake --build build --config Release --target BellRoomPlugin_CLAP BellRoomPlugin_VST3 BellRoomPlugin_Standalone BellRoomTests --parallel
+        shell: bash
+        run: .github/scripts/run.sh cmake --build build --config Release --target BellRoomPlugin_CLAP BellRoomPlugin_VST3 BellRoomPlugin_Standalone BellRoomTests --parallel 4
 
       - name: Run Verification Tests
-        run: .\build\Release\BellRoomTests.exe
+        shell: bash
+        run: .github/scripts/run.sh ./build/Release/BellRoomTests.exe
 
       - name: Package Windows Release
         shell: pwsh
@@ -39,6 +42,10 @@ jobs:
           New-Item -ItemType Directory -Force -Path "$stage\docs" | Out-Null
           Copy-Item "docs\USER_GUIDE.md" "$stage\docs\" -Force
           Compress-Archive -Path "$stage\*" -DestinationPath "The-Bell-Room-Windows-x64.zip" -Force
+
+      - name: Validate plugins (pluginval, clap-validator)
+        shell: bash
+        run: .github/scripts/validate-plugins.sh build
 
       - name: Upload Windows Artifact
         uses: actions/upload-artifact@v4
@@ -56,10 +63,12 @@ jobs:
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
 
       - name: Build CLAP, VST3, AU, Standalone & Tests
-        run: cmake --build build --config Release --target BellRoomPlugin_CLAP BellRoomPlugin_VST3 BellRoomPlugin_AU BellRoomPlugin_Standalone BellRoomTests --parallel
+        shell: bash
+        run: .github/scripts/run.sh cmake --build build --config Release --target BellRoomPlugin_CLAP BellRoomPlugin_VST3 BellRoomPlugin_AU BellRoomPlugin_Standalone BellRoomTests --parallel 4
 
       - name: Run Verification Tests
-        run: ./build/BellRoomTests
+        shell: bash
+        run: .github/scripts/run.sh ./build/BellRoomTests
 
       - name: Ad-hoc Sign & Package macOS Release
         run: |
@@ -79,6 +88,10 @@ jobs:
           codesign --force --deep --sign - "release_mac/The Bell Room.component"
           codesign --force --deep --sign - "release_mac/The Bell Room.app"
           (cd release_mac && zip -r -y ../The-Bell-Room-macOS-Universal.zip .)
+
+      - name: Validate plugins (pluginval, clap-validator)
+        shell: bash
+        run: .github/scripts/validate-plugins.sh release_mac
 
       - name: Upload macOS Artifact
         uses: actions/upload-artifact@v4

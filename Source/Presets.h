@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Parameters.h"
+#include "BellSets.h"
 #include <juce_core/juce_core.h>
 #include <vector>
 #include <map>
@@ -17,9 +17,28 @@ struct PresetEntry
     std::map<std::string, float> values; // plain values keyed by ParamID
 };
 
+/** What a set of bells changes besides its partials */
+inline std::map<std::string, float> getBellSetValues(int index)
+{
+    const auto& set = getBellSet(index);
+    std::map<std::string, float> values {
+        { ParamIDs::bellSet, static_cast<float>(index) }, { ParamIDs::sizeTracking, 100.0f },
+        { ParamIDs::sampleBank, static_cast<float>(set.sampleBank) }, { ParamIDs::sampleMix, set.sampleMix },
+        { ParamIDs::clapperType, static_cast<float>(set.clapper) }, { ParamIDs::clapperLevel, set.clapperLevel },
+        { ParamIDs::modalDecay, set.modalDecay }, { ParamIDs::sampleDecay, set.sampleDecay }, { ParamIDs::hfDamp, set.hfDamp },
+        { ParamIDs::brightness, set.brightness }, { ParamIDs::warbleDepth, set.warbleDepth }, { ParamIDs::warbleRate, set.warbleRate },
+        { ParamIDs::handDamp, set.handDamp }, { ParamIDs::humLevel, 66.7f }, { ParamIDs::inharmonicity, 1.0f }, { ParamIDs::tierceTune, 0.0f }
+    };
+    for (const auto* id : ParamIDs::partialIDs)
+        values[id] = 100.0f;
+    return values;
+}
+
 inline const std::vector<PresetEntry>& getFactoryPresets()
 {
-    static const std::vector<PresetEntry> presets = {
+    static const std::vector<PresetEntry> presets = []
+    {
+        std::vector<PresetEntry> list = {
         {
             "Classic Bell Room (Vel Shake)", "Handbells", "brass",
             {
@@ -320,6 +339,21 @@ inline const std::vector<PresetEntry>& getFactoryPresets()
             }
         }
     };
+
+        // Bell sets, after the first eighteen so that saved program numbers stay right
+        auto addSet = [&list](const char* name, const char* category, const char* material, int set, std::map<std::string, float> more)
+        {
+            more.merge(getBellSetValues(set)); // what is in "more" wins
+            list.push_back({ name, category, material, std::move(more) });
+        };
+        addSet("English Handbell Choir", "Handbells", "brass", 1, { { ParamIDs::shakeSource, 0.0f }, { ParamIDs::sympBells, 35.0f }, { ParamIDs::reverbMix, 30.0f } });
+        addSet("Handbells: Martellato", "Handbells", "brass", 1, { { ParamIDs::shakeSource, 0.0f }, { ParamIDs::technique, 4.0f }, { ParamIDs::reverbMix, 24.0f } });
+        addSet("Village Tower", "Bronze", "bronze", 2, { { ParamIDs::shakeSource, 0.0f }, { ParamIDs::space, 3.0f }, { ParamIDs::reverbMix, 38.0f }, { ParamIDs::micDistance, 2.6f } });
+        addSet("Town Carillon", "Bronze", "bronze", 3, { { ParamIDs::shakeSource, 0.0f }, { ParamIDs::space, 2.0f }, { ParamIDs::reverbMix, 28.0f } });
+        addSet("Wine Glasses in a Cistern", "Crystal", "crystal", 5, { { ParamIDs::shakeSource, 0.0f }, { ParamIDs::space, 4.0f }, { ParamIDs::reverbMix, 45.0f } });
+        addSet("Alpine Cowbells", "Percussive", "dark_iron", 7, { { ParamIDs::shakeSource, 1.0f }, { ParamIDs::shakeAlgo, 1.0f }, { ParamIDs::shakeRate, 5.5f }, { ParamIDs::reverbMix, 20.0f } });
+        return list;
+    }();
     return presets;
 }
 

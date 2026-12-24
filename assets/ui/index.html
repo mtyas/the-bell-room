@@ -21,6 +21,7 @@
     <nav class="page-tabs" role="tablist" aria-label="Workspace Views">
       <button id="tabStage" class="page-tab active" role="tab" aria-selected="true">Stage</button>
       <button id="tabForge" class="page-tab" role="tab" aria-selected="false">Bell Forge</button>
+      <button id="tabTower" class="page-tab" role="tab" aria-selected="false">Tower</button>
       <button id="tabAbout" class="page-tab" role="tab" aria-selected="false">About</button>
     </nav>
 
@@ -28,10 +29,15 @@
       <button id="prevPreset" class="icon-btn" title="Previous Preset">◀</button>
       <select id="presetSelect" aria-label="Preset Selector"></select>
       <button id="nextPreset" class="icon-btn" title="Next Preset">▶</button>
-      <button id="randomBellBtn" class="gold-btn" title="Randomize Bell Forge parameters">✦ Forge Random</button>
+      <button id="randomBellBtn" class="gold-btn" title="Randomize Bell Forge parameters">✦ <span class="wide-only">Forge </span>Random</button>
     </div>
 
     <div class="quick-tools">
+      <div class="seg-group">
+        <button id="undoBtn" class="seg-btn" title="Undo (Ctrl/Cmd+Z)" aria-label="Undo" disabled>↶</button>
+        <button id="redoBtn" class="seg-btn" title="Redo (Ctrl/Cmd+Shift+Z)" aria-label="Redo" disabled>↷</button>
+      </div>
+      <button id="compareBtn" class="seg-group compare" title="Compare two versions of the sound: click to switch between A and B. Right-click to copy this version to the other. The undo steps start again after a switch" aria-label="Compare A and B"><span class="on">A</span><span>B</span></button>
       <div class="seg-group" id="bellCountGroup" title="Visible Bells on Table">
         <button data-count="0" class="seg-btn active">8</button>
         <button data-count="1" class="seg-btn">12</button>
@@ -332,6 +338,157 @@
       <div class="audition-label">AUDITION</div>
       <div id="auditionKeys" class="audition-keys"></div>
       <button id="auditionShakeBtn" class="gold-btn">Hold &amp; Shake C5</button>
+    </div>
+  </section>
+
+  <!-- PAGE: TOWER (bell sets, techniques, change ringing, own sounds, tuning) -->
+  <section id="pageTower" class="workspace-page">
+    <div class="forge-grid tower-grid">
+      <div class="forge-card">
+        <div class="card-head">
+          <h2>Bell Set &amp; Handbell Technique</h2>
+          <span class="card-sub">Families of bells, each tuned bell by bell</span>
+        </div>
+        <label class="micro-label">BELL SET</label>
+        <div id="bellSetPills" class="pill-row wrap">
+          <button data-val="0" class="pill active" title="The material and partials from the Bell Forge">As Forged</button>
+          <button data-val="1" class="pill">Handbells</button>
+          <button data-val="2" class="pill">Tower Bells</button>
+          <button data-val="3" class="pill">Carillon</button>
+          <button data-val="4" class="pill">Chimes</button>
+          <button data-val="5" class="pill">Glasses</button>
+          <button data-val="6" class="pill">Sleigh Bells</button>
+          <button data-val="7" class="pill">Cowbells</button>
+          <button data-val="8" class="pill">Temple Bowls</button>
+        </div>
+        <div class="tower-split">
+          <div>
+            <div class="label-line">
+              <label class="micro-label">TECHNIQUE</label>
+              <button id="techniqueKeysToggle" class="mini-toggle" title="The keys C0 to A♯0 choose the technique and make no sound">KEYS C0–A♯0</button>
+            </div>
+            <div id="techniquePills" class="pill-row wrap">
+              <button data-val="0" class="pill active" title="Rings until the key goes up, then Hand Damp">Ring</button>
+              <button data-val="1" class="pill" title="Never damped by the key">Let Vibrate</button>
+              <button data-val="2" class="pill" title="The thumb rests on the bell">Thumb Damp</button>
+              <button data-val="3" class="pill" title="The clapper is thrown by hand, the bell lies on the table">Pluck</button>
+              <button data-val="4" class="pill" title="The bell is struck on the padded table">Martellato</button>
+              <button data-val="5" class="pill" title="Struck on the table and lifted at once">Mart. Lift</button>
+              <button data-val="6" class="pill" title="A yarn mallet on a hanging bell">Mallet</button>
+              <button data-val="7" class="pill" title="A mallet on a bell lying on the table">Muted Mallet</button>
+              <button data-val="8" class="pill" title="The ringing bell touches the table on every half beat">Echo</button>
+              <button data-val="9" class="pill" title="A slow swing at arm's length">Tower Swing</button>
+              <button data-val="10" class="pill" title="Turned in small circles">Gyro</button>
+            </div>
+            <p id="techniqueHint" class="hint-line" role="status"></p>
+          </div>
+          <div class="knob-pair">
+            <div class="knob-slot" data-param="size_tracking" data-label="Bell Size" data-min="0" data-max="100" data-step="0.5" data-def="0" data-unit="%"></div>
+            <div class="knob-slot" data-param="symp_bells" data-label="Answering" data-min="0" data-max="100" data-step="0.5" data-def="0" data-unit="%"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="forge-card">
+        <div class="card-head">
+          <h2>Change Ringing</h2>
+          <span id="ringReadout" class="card-sub">Rings by itself, a different order every time</span>
+        </div>
+        <div class="ring-row">
+          <div class="ring-controls">
+            <select id="ringMethodSelect" class="dark-select" aria-label="Ringing method"></select>
+            <select id="ringStartSelect" class="dark-select" aria-label="When the bells ring">
+              <option value="0">With the host's playback</option>
+              <option value="1">While keys are held</option>
+              <option value="2">At once</option>
+            </select>
+            <div class="ring-sync">
+              <button id="ringSyncToggle" class="mini-toggle" title="One bell for every division of the host's tempo">SYNC</button>
+              <select id="ringDivSelect" class="mini-select" aria-label="Time between bells">
+                <option value="0">1/4</option><option value="1">1/8</option><option value="2">1/8T</option>
+                <option value="3" selected>1/16</option><option value="4">1/16T</option><option value="5">1/32</option>
+              </select>
+            </div>
+            <div class="knob-grid-3">
+              <div class="knob-slot" data-param="ring_gap" data-label="Bell Gap" data-min="60" data-max="800" data-step="1" data-def="220" data-unit="ms"></div>
+              <div class="knob-slot" data-param="ring_tenor" data-label="Tenor" data-min="36" data-max="84" data-step="1" data-def="60" data-format="note"></div>
+              <div class="knob-slot" data-param="ring_striking" data-label="Uneven" data-min="0" data-max="100" data-step="0.5" data-def="15" data-unit="%"></div>
+            </div>
+          </div>
+          <div class="course-wrap" title="The method on paper: the red line is the treble, the blue one bell 2">
+            <canvas id="courseCanvas"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <div class="forge-card">
+        <div class="card-head">
+          <h2>Your Bells &amp; Spaces</h2>
+          <span class="card-sub">Kept inside your project</span>
+        </div>
+        <div class="field-row">
+          <div>
+            <label class="micro-label">SPACE</label>
+            <select id="spaceSelect" class="dark-select">
+              <option value="0">Room Model (Bell Forge)</option>
+              <option value="1">Cathedral</option>
+              <option value="2">Village Church</option>
+              <option value="3">Ringing Chamber</option>
+              <option value="4">Stone Cistern</option>
+              <option value="5">My Impulse Response</option>
+            </select>
+          </div>
+          <div class="button-line">
+            <button id="loadSpaceBtn" class="gold-btn">Load impulse…</button>
+            <button id="clearSpaceBtn" class="mini-toggle">CLEAR</button>
+            <span id="spaceName" class="card-sub"></span>
+          </div>
+        </div>
+        <div class="label-line">
+          <label class="micro-label">YOUR OWN BELLS</label>
+          <span class="card-sub">Name files like “Bell C5 soft” and “Bell C5 hard”</span>
+        </div>
+        <div class="button-line">
+          <button id="loadBellsBtn" class="gold-btn">Load recordings…</button>
+          <button id="clearBellsBtn" class="mini-toggle">USE BUILT-IN</button>
+        </div>
+        <div id="userBellList" class="user-bells"></div>
+      </div>
+
+      <div class="forge-card">
+        <div class="card-head">
+          <h2>Tuning, MPE &amp; Phone</h2>
+          <span id="towerMessage" class="card-sub message" role="status"></span>
+        </div>
+        <div class="field-row">
+          <div>
+            <label class="micro-label">TUNING</label>
+            <select id="scaleSelect" class="dark-select"></select>
+          </div>
+          <div class="button-line">
+            <button id="loadTuningBtn" class="gold-btn">Load .scl / .kbm…</button>
+            <button id="mtsToggle" class="mini-toggle" title="Follow an MTS-ESP master when one is running">MTS-ESP</button>
+          </div>
+        </div>
+        <div class="settings-line">
+          <button id="mpeToggle" class="mini-toggle" title="Each note bends and shakes on its own">MPE</button>
+          <label>Note bend <input id="mpeRange" type="number" min="1" max="96" step="1" value="48"> st</label>
+          <label>Pitch wheel <input id="bendRange" type="number" min="0" max="24" step="1" value="2"> st</label>
+        </div>
+        <div class="settings-line">
+          <button id="phoneToggle" class="mini-toggle" title="Listens for OSC messages from your network while this is on">PHONE SHAKING</button>
+          <label>Port <input id="phonePort" type="number" min="1024" max="65535" step="1" value="9000"></label>
+          <span id="phoneHint" class="card-sub">Shake with a phone app that sends its motion sensor over OSC</span>
+        </div>
+        <div class="settings-line">
+          <button id="lowPowerToggle" class="mini-toggle" title="Fewer frames, no shadows">LOW-POWER 3D</button>
+          <span class="card-sub">For laptops on battery and busy projects</span>
+        </div>
+        <div class="settings-line">
+          <button id="separateToggle" class="mini-toggle" title="Off: every bell plays through the main output">SPLIT OUTPUTS</button>
+          <span class="card-sub">Bells 1–8 (and 9–16) each to an output pair you have switched on in your DAW</span>
+        </div>
+      </div>
     </div>
   </section>
 

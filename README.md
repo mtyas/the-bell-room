@@ -18,6 +18,10 @@
 - **5 Shaking Control Sources**: `Single Strike`, `Velocity` (harder hits shake more times), `Mod Wheel (CC1)`, `Poly Aftertouch` (per-note independent shaking), and `Hybrid`.
 - **5 Shaking Algorithms**: `Natural Wrist`, `Pendulum Bounce` (2nd-order spring-clapper rim physics), `Tremolo Roll` (with DAW BPM sync), `Accelerando`, and `Double-Tap`, plus `Humanize`, `Taper`, and `Hand Damp`.
 - **Bell Forge (Deep Sound Designer)**: Interactive 8-band harmonic partial sculptor, 10 bell material geometries, `Inharmonicity`, `Tierce Minor↔Major`, stereo `Eigenmode Warble`, clapper/mallet physics, pitch-locked shimmer, coupled **Swinging-Bell Doppler (Vibrato ↔ Tremolo)**, and a **3D Virtual Microphone & 6-Wall Room Reflections** engine.
+- **Bell Sets & Techniques**: Eight families of bells (handbells, tower bells, carillon, chimes, glasses, sleigh bells, cowbells, temple bowls) and eleven ways to play them, from thumb damp to martellato, with key switches.
+- **Change Ringing**: 22 rounds, hunts and methods on 5 to 12 bells, rung with the host, while keys are held or at once, with the method written out as you listen.
+- **Your Own Sounds**: Load bell recordings and impulse responses; they are saved in the project.
+- **Tuning & Expression**: MPE, Scala files, MTS-ESP, OSC phone shaking, and separate outputs for each bell.
 - **Clean Polyphonic Headroom**: Per-voice modal normalization, smooth polyphonic auto-headroom scaling, and a C¹-continuous master glue compressor & peak limiter keep even dense 8-note gong chords crystal clear.
 
 ---
@@ -26,6 +30,9 @@
 
 ### Bell Forge — Sound Design Studio & Virtual Mic Room
 ![The Bell Room — Bell Forge](docs/screenshots/bell-forge.png)
+
+### Tower — Bell Sets, Techniques & Change Ringing
+![The Bell Room — Tower](docs/screenshots/tower.png)
 
 ### About Page
 ![The Bell Room — About Matthew Tyas](docs/screenshots/about-mtyas.png)
