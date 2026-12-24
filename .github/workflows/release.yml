@@ -21,10 +21,12 @@ jobs:
         run: cmake -B build -G "Visual Studio 17 2022" -A x64
 
       - name: Build CLAP, VST3, Standalone & Tests
-        run: cmake --build build --config Release --target BellRoomPlugin_CLAP BellRoomPlugin_VST3 BellRoomPlugin_Standalone BellRoomTests --parallel
+        shell: bash
+        run: .github/scripts/run.sh cmake --build build --config Release --target BellRoomPlugin_CLAP BellRoomPlugin_VST3 BellRoomPlugin_Standalone BellRoomTests --parallel 4
 
       - name: Run Verification Tests
-        run: .\build\Release\BellRoomTests.exe
+        shell: bash
+        run: .github/scripts/run.sh ./build/Release/BellRoomTests.exe
 
       - name: Package Windows Release
         shell: pwsh
@@ -61,10 +63,12 @@ jobs:
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
 
       - name: Build CLAP, VST3, AU, Standalone & Tests
-        run: cmake --build build --config Release --target BellRoomPlugin_CLAP BellRoomPlugin_VST3 BellRoomPlugin_AU BellRoomPlugin_Standalone BellRoomTests --parallel
+        shell: bash
+        run: .github/scripts/run.sh cmake --build build --config Release --target BellRoomPlugin_CLAP BellRoomPlugin_VST3 BellRoomPlugin_AU BellRoomPlugin_Standalone BellRoomTests --parallel 4
 
       - name: Run Verification Tests
-        run: ./build/BellRoomTests
+        shell: bash
+        run: .github/scripts/run.sh ./build/BellRoomTests
 
       - name: Ad-hoc Sign & Package macOS Release
         run: |
