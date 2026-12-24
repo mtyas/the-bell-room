@@ -73,6 +73,8 @@ BellRoomAudioProcessorEditor::BellRoomAudioProcessorEditor(BellRoomAudioProcesso
                 if (auto* param = processorRef.getAPVTS().getParameter(id))
                 {
                     const float norm = param->convertTo0to1(plainVal);
+                    const EditHistory::Scope step(processorRef.getHistory());
+                    processorRef.getHistory().touch(id);
                     param->setValueNotifyingHost(norm);
                     lastSentParamValues[id.toStdString()] = plainVal;
                 }
@@ -84,7 +86,10 @@ BellRoomAudioProcessorEditor::BellRoomAudioProcessorEditor(BellRoomAudioProcesso
             if (args.size() >= 1)
             {
                 if (auto* param = processorRef.getAPVTS().getParameter(args[0].toString()))
+                {
+                    processorRef.getHistory().begin();
                     param->beginChangeGesture();
+                }
             }
             completion({});
         })
@@ -93,7 +98,10 @@ BellRoomAudioProcessorEditor::BellRoomAudioProcessorEditor(BellRoomAudioProcesso
             if (args.size() >= 1)
             {
                 if (auto* param = processorRef.getAPVTS().getParameter(args[0].toString()))
+                {
                     param->endChangeGesture();
+                    processorRef.getHistory().end();
+                }
             }
             completion({});
         })
@@ -165,6 +173,7 @@ BellRoomAudioProcessorEditor::BellRoomAudioProcessorEditor(BellRoomAudioProcesso
 BellRoomAudioProcessorEditor::~BellRoomAudioProcessorEditor()
 {
     stopTimer();
+    processorRef.getHistory().finish();
 }
 
 void BellRoomAudioProcessorEditor::paint(juce::Graphics& g)
@@ -273,7 +282,15 @@ void BellRoomAudioProcessorEditor::handleCommand(const juce::Array<juce::var>& a
     };
     const juce::String soundTypes("*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
 
-    if (name == "bellSet")
+    if (name == "undo")
+        processorRef.getHistory().undo();
+    else if (name == "redo")
+        processorRef.getHistory().redo();
+    else if (name == "compare")
+        processorRef.getABCompare().toggle();
+    else if (name == "copyToOther")
+        processorRef.getABCompare().copyToOther();
+    else if (name == "bellSet")
         processorRef.applyBellSet(static_cast<int>(value));
     else if (name == "course")
     {
@@ -393,6 +410,9 @@ void BellRoomAudioProcessorEditor::timerCallback()
     dspObj->setProperty("peakL", static_cast<double>(tel.peakL.load(std::memory_order_relaxed)));
     dspObj->setProperty("peakR", static_cast<double>(tel.peakR.load(std::memory_order_relaxed)));
 
+    dspObj->setProperty("canUndo", processorRef.getHistory().canUndo());
+    dspObj->setProperty("canRedo", processorRef.getHistory().canRedo());
+    dspObj->setProperty("showsB", processorRef.getABCompare().isB());
     dspObj->setProperty("technique", tel.technique.load(std::memory_order_relaxed));
     dspObj->setProperty("ringRow", tel.ringingRowNumber.load(std::memory_order_relaxed));
     juce::String row;

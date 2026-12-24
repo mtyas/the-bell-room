@@ -17,6 +17,7 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
 .plugin-shell {
   display: grid;
   grid-template-rows: 54px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr); /* a full top bar must not widen the page */
   width: 100vw;
   height: 100vh;
   background: radial-gradient(circle at 50% 0%, #203128 0%, #111915 70%);
@@ -87,6 +88,10 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
 }
 .seg-btn.active { background: #31483b; color: #fff4db; font-weight: 600; }
 
+.seg-btn:disabled { opacity: 0.55; cursor: default; }
+.compare { cursor: pointer; font-size: 11px; font-weight: 600; gap: 5px; padding: 6px 8px; color: var(--muted); }
+.compare .on { color: var(--gold); }
+
 .icon-btn {
   width: 30px; height: 30px; border-radius: 6px; cursor: pointer;
   border: 1px solid rgba(255,255,255,0.1); background: #1e2c25; color: var(--ink);
@@ -104,7 +109,7 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
 .workspace-page { display: none; min-height: 0; height: 100%; }
 .workspace-page.active { display: grid; }
 
-#pageStage { grid-template-rows: minmax(0, 1fr) 128px; }
+#pageStage { grid-template-rows: minmax(0, 1fr) 128px; grid-template-columns: minmax(0, 1fr); }
 #pageForge { grid-template-rows: minmax(0, 1fr) 48px; padding: 8px 14px; gap: 8px; }
 
 /* Stage */
@@ -446,3 +451,20 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px s
   .pill { padding: 4px 6px; font-size: 10px; }
   .brand-group { min-width: 150px; }
 }
+
+/* The top bar gives up its extras first */
+@media (max-width: 1340px) { .format-badge { display: none; } }
+@media (max-width: 1160px) {
+  .sig-tag, .wide-only { display: none; }
+  .page-tab { padding: 6px 8px; }
+  .preset-bar { min-width: 170px; }
+}
+@media (max-width: 1110px) {
+  .shaking-dock { zoom: 0.86; }
+  .topbar { gap: 5px; padding: 0 8px; }
+  .brand-emblem, .meter-box { display: none; }
+  .brand-group { min-width: 0; }
+  .quick-tools { gap: 3px; }
+  .topbar .gold-btn { padding: 0 7px; }
+}
+@media (max-width: 1040px) { .shaking-dock { zoom: 0.79; } }

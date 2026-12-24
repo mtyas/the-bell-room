@@ -2,6 +2,8 @@
 
 #include "Parameters.h"
 #include "Presets.h"
+#include "ABCompare.h"
+#include "EditHistory.h"
 #include "SampleBank.h"
 #include "BellRoomSynth.h"
 #include "RoomReverb.h"
@@ -57,6 +59,8 @@ public:
     void triggerPanic();
 
     // ---- Message thread
+    EditHistory& getHistory() noexcept { return history; }
+    ABCompare& getABCompare() noexcept { return abCompare; }
     /** Makes a set of bells the instrument: its partials, and the clapper, decay and size that suit it */
     void applyBellSet(int index);
 
@@ -91,6 +95,8 @@ private:
     RoomReverb roomReverb;
     SpaceReverb spaceReverb;
     std::atomic<int> currentProgram { 0 };
+    EditHistory history { apvts };
+    ABCompare abCompare { *this, {} };
 
     UserBellSet userBells;
     std::optional<UserSound> userSpace;

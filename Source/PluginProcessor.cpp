@@ -25,6 +25,8 @@ BellRoomAudioProcessor::BellRoomAudioProcessor()
         bell = std::clamp(bell, 0, 15);
         triggerGuiShake(bell, notes[static_cast<size_t>(bell)], velocity);
     };
+    history.getProgram = [this] { return getCurrentProgram(); };
+    history.setProgram = [this](int index) { currentProgram.store(index, std::memory_order_relaxed); };
     startTimerHz(12);
 }
 
@@ -145,6 +147,8 @@ void BellRoomAudioProcessor::setParamPlainValue(const char* paramID, float plain
     if (auto* param = apvts.getParameter(paramID))
     {
         const float norm = param->convertTo0to1(plainValue);
+        const EditHistory::Scope step(history);
+        history.touch(paramID);
         param->beginChangeGesture();
         param->setValueNotifyingHost(norm);
         param->endChangeGesture();
@@ -157,6 +161,7 @@ void BellRoomAudioProcessor::applyPreset(int index)
     if (presets.empty())
         return;
 
+    const EditHistory::Scope step(history);
     const int safeIdx = std::clamp(index, 0, static_cast<int>(presets.size()) - 1);
     currentProgram.store(safeIdx, std::memory_order_relaxed);
 
@@ -175,6 +180,7 @@ void BellRoomAudioProcessor::applyPreset(int index)
             const float defNorm = ranged->getDefaultValue();
             if (std::abs(ranged->getValue() - defNorm) > 1e-4f)
             {
+                history.touch(id);
                 ranged->beginChangeGesture();
                 ranged->setValueNotifyingHost(defNorm);
                 ranged->endChangeGesture();
@@ -189,6 +195,7 @@ void BellRoomAudioProcessor::applyPreset(int index)
 
 void BellRoomAudioProcessor::randomizeBellForge()
 {
+    const EditHistory::Scope step(history);
     auto rf = [this](float lo, float hi) { return lo + uiRandom.nextFloat() * (hi - lo); };
     auto ri = [this](int lo, int hi) { return lo + uiRandom.nextInt(hi - lo + 1); };
 
@@ -254,6 +261,7 @@ void BellRoomAudioProcessor::triggerPanic()
 void BellRoomAudioProcessor::applyBellSet(int index)
 {
     index = std::clamp(index, 0, kNumBellSets);
+    const EditHistory::Scope step(history);
     setParamPlainValue(ParamIDs::bellSet, static_cast<float>(index));
     if (index == 0)
         return;
@@ -421,6 +429,8 @@ void BellRoomAudioProcessor::setStateInformation(const void* data, int sizeInByt
                 }
         }
         updateSpace();
+        history.clear();
+        abCompare.projectLoaded();
     }
 }
 

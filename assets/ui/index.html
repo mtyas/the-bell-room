@@ -29,10 +29,15 @@
       <button id="prevPreset" class="icon-btn" title="Previous Preset">◀</button>
       <select id="presetSelect" aria-label="Preset Selector"></select>
       <button id="nextPreset" class="icon-btn" title="Next Preset">▶</button>
-      <button id="randomBellBtn" class="gold-btn" title="Randomize Bell Forge parameters">✦ Forge Random</button>
+      <button id="randomBellBtn" class="gold-btn" title="Randomize Bell Forge parameters">✦ <span class="wide-only">Forge </span>Random</button>
     </div>
 
     <div class="quick-tools">
+      <div class="seg-group">
+        <button id="undoBtn" class="seg-btn" title="Undo (Ctrl/Cmd+Z)" aria-label="Undo" disabled>↶</button>
+        <button id="redoBtn" class="seg-btn" title="Redo (Ctrl/Cmd+Shift+Z)" aria-label="Redo" disabled>↷</button>
+      </div>
+      <button id="compareBtn" class="seg-group compare" title="Compare two versions of the sound: click to switch between A and B. Right-click to copy this version to the other. The undo steps start again after a switch" aria-label="Compare A and B"><span class="on">A</span><span>B</span></button>
       <div class="seg-group" id="bellCountGroup" title="Visible Bells on Table">
         <button data-count="0" class="seg-btn active">8</button>
         <button data-count="1" class="seg-btn">12</button>

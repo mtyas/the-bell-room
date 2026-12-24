@@ -749,6 +749,33 @@ document.getElementById('lightBtn').onclick = () => {
 };
 
 document.getElementById('resetCamBtn').onclick = () => room?.resetView();
+// Undo, redo and A/B. The new values come back with paramsSync
+const undoBtn = document.getElementById('undoBtn');
+const redoBtn = document.getElementById('redoBtn');
+const compareBtn = document.getElementById('compareBtn');
+undoBtn.onclick = () => invokeNative('command', 'undo');
+redoBtn.onclick = () => invokeNative('command', 'redo');
+compareBtn.onclick = () => invokeNative('command', 'compare');
+compareBtn.addEventListener('contextmenu', async e => {
+  e.preventDefault();
+  const copyTo = compareBtn.children[0].classList.contains('on') ? 'B' : 'A';
+  await invokeNative('command', 'copyToOther');
+  document.getElementById('statusText').textContent = `Copied to ${copyTo}`;
+});
+window.addEventListener('keydown', e => {
+  if (!(e.metaKey || e.ctrlKey) || e.altKey || e.target.matches('input[type="text"], input[type="number"], textarea')) return;
+  const key = e.key.toLowerCase();
+  if (key !== 'z' && key !== 'y') return;
+  e.preventDefault();
+  invokeNative('command', key === 'y' || e.shiftKey ? 'redo' : 'undo');
+});
+function showHistory({ canUndo, canRedo, showsB }) {
+  undoBtn.disabled = !canUndo;
+  redoBtn.disabled = !canRedo;
+  compareBtn.children[0].classList.toggle('on', !showsB);
+  compareBtn.children[1].classList.toggle('on', !!showsB);
+}
+
 document.getElementById('panicBtn').onclick = () => invokeNative('panic');
 
 // Preset bar
@@ -786,6 +813,7 @@ if (hasJuce) {
     if (!data) return;
     room?.syncFromDSP(data.bells);
     tower.live(data);
+    showHistory(data);
 
     if (data.bells) {
       for (let i = 0; i < bellButtons.length && i < data.bells.length; i++) {

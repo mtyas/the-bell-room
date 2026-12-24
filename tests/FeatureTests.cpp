@@ -1,3 +1,4 @@
+#include "ABCompareTest.h"
 #include "../Source/PluginProcessor.h"
 #include <juce_osc/juce_osc.h>
 #include <iostream>
@@ -542,12 +543,68 @@ namespace
     }
 }
 
+namespace
+{
+    void testHistory()
+    {
+        Rig rig;
+        auto& h = rig.proc.getHistory();
+        h.clear();
+        const auto knob = [&](const char* id, std::initializer_list<float> path)
+        {
+            h.begin();
+            for (const float v : path) { const EditHistory::Scope s(h); h.touch(id); rig.set(id, v); }
+            h.end();
+        };
+        const auto all = [&] { std::vector<float> v; for (auto* p : rig.proc.getParameters()) v.push_back(p->getValue()); return v; };
+        const auto same = [](const std::vector<float>& a, const std::vector<float>& b) { for (size_t i = 0; i < a.size(); ++i) if (std::abs(a[i] - b[i]) > 1e-5f) return false; return a.size() == b.size(); };
+
+        const auto start = all();
+        knob(ParamIDs::brightness, { 10.0f, 20.0f, 77.0f });
+        rig.set(ParamIDs::humLevel, 33.0f); // the host's automation
+        const auto afterKnob = all();
+        rig.proc.applyPreset(5);
+        const auto afterPreset = all();
+        rig.proc.randomizeBellForge();
+        const auto afterRandom = all();
+        rig.proc.applyBellSet(3);
+        h.undo();
+        check(same(all(), afterRandom), "Undo takes a set of bells back in one step");
+        h.undo();
+        check(same(all(), afterPreset), "...Forge Random too");
+        h.undo();
+        check(same(all(), afterKnob) && rig.proc.getCurrentProgram() == 0, "...and a preset, with its name");
+        h.undo();
+        check(std::abs(rig.get(ParamIDs::brightness) - rig.proc.getAPVTS().getParameter(ParamIDs::brightness)->convertFrom0to1(start[static_cast<size_t>(rig.proc.getAPVTS().getParameter(ParamIDs::brightness)->getParameterIndex())])) < 0.1f
+                  && std::abs(rig.get(ParamIDs::humLevel) - 33.0f) < 0.6f && !h.canUndo(), "A drag is one step, and automation isn't undone");
+        h.redo();
+        h.redo();
+        check(same(all(), afterPreset) && rig.proc.getCurrentProgram() == 5, "Redo brings them back");
+        knob(ParamIDs::brightness, { 50.0f });
+        knob(ParamIDs::brightness, { 55.0f }); // the wheel, straight after
+        check(!h.canRedo(), "A new change ends the redo steps");
+        h.undo();
+        check(same(all(), afterPreset), "Two turns of the wheel are one step");
+        h.begin();
+        h.finish();
+        knob(ParamIDs::brightness, { 60.0f });
+        h.undo();
+        check(same(all(), afterPreset), "A window that closes in a drag leaves no step open");
+
+        juce::MemoryBlock state;
+        rig.proc.getStateInformation(state);
+        rig.proc.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+        check(!h.canUndo() && !h.canRedo(), "Another project starts without steps");
+        check(testABCompare<BellRoomAudioProcessor>() == 0, "A and B are two separate versions of the sound");
+    }
+}
+
 bool runFeatureTests(const juce::String& part)
 {
     const std::pair<const char*, void (*)()> parts[] {
         { "methods", testMethods }, { "ringing", testRinging }, { "techniques", testTechniques }, { "sets", testBellSets },
         { "sympathy", testSympathy }, { "spaces", testSpaces }, { "samples", testUserBells }, { "expression", testExpression },
-        { "outputs", testOutputs }, { "phone", testSensor }, { "projects", testOldProjects }
+        { "outputs", testOutputs }, { "phone", testSensor }, { "projects", testOldProjects }, { "history", testHistory }
     };
     bool found = false;
     for (const auto& [name, run] : parts)

@@ -21,6 +21,8 @@ Welcome to **The Bell Room** by **Matthew Tyas (`mtyas`)**. This guide covers ev
 - **Page Tabs (`Stage` | `Bell Forge` | `Tower` | `About`)**: Switch between the 3D performance room, the deep bell synthesizer studio, the page for bell sets, techniques and change ringing, and the creator/credits page.
 - **Preset Bar (`◀` / Dropdown / `▶`)**: Step through 24 factory presets spanning classic handbells, crystal goblets, church carillons, sleigh bells, Tibetan singing bowls, and dark temple gongs.
 - **`✦ Forge Random`**: Generates a musical random bell configuration across Bell Forge parameters.
+- **Undo / Redo (`↶` / `↷`, Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z)**: Steps back and forth through what you changed in the window: controls, presets, bell sets and Forge Random. Your own samples, impulse responses and the tuning aren't part of it, and neither is what the host automates.
+- **Compare (`A B`)**: Two versions of the sound. Click to switch, right-click to copy the one you hear to the other. The undo steps start again after a switch.
 - **Bell Count (`8` / `12` / `16`)**: Changes the number of visible bells on the oak table.
 - **Room Lighting (`☀` / `🕯`)**: Toggles between cool Window Daylight and warm Evening Lamp lighting.
 - **Reset Camera (`↺`)**: Restores the default 3D camera angle.
