@@ -4,7 +4,7 @@ if(APPLE)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS deployment target")
 endif()
 
-project(BellRoomPlugin VERSION 1.0.0 LANGUAGES C CXX)
+project(BellRoomPlugin VERSION 1.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -124,6 +124,7 @@ target_sources(BellRoomPlugin PRIVATE
 )
 
 target_compile_definitions(BellRoomPlugin PUBLIC
+    BELL_ROOM_VERSION="${PROJECT_VERSION}"
     JUCE_WEB_BROWSER=1
     JUCE_VST3_CAN_REPLACE_VST2=0
     JUCE_USE_CURL=0
@@ -179,6 +180,7 @@ add_executable(BellRoomTests
 )
 
 target_compile_definitions(BellRoomTests PRIVATE
+    BELL_ROOM_VERSION="${PROJECT_VERSION}"
     JUCE_WEB_BROWSER=1
     JUCE_VST3_CAN_REPLACE_VST2=0
     JUCE_USE_CURL=0

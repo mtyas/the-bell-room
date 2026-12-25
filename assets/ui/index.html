@@ -3,580 +3,142 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>The Bell Room · CLAP / VST3</title>
+  <title>The Bell Room</title>
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-<div class="plugin-shell">
-  <!-- Persistent Header -->
+<div class="shell">
   <header class="topbar">
-    <div class="brand-group">
-      <div class="brand-emblem">🔔</div>
-      <div>
-        <div class="brand-title">The Bell Room <span class="sig-tag">by mtyas</span> <span class="format-badge">CLAP · VST3 · AU</span></div>
-        <div class="brand-sub" id="statusText">3D Studio Ready</div>
-      </div>
-    </div>
-
-    <nav class="page-tabs" role="tablist" aria-label="Workspace Views">
-      <button id="tabStage" class="page-tab active" role="tab" aria-selected="true">Stage</button>
-      <button id="tabForge" class="page-tab" role="tab" aria-selected="false">Bell Forge</button>
-      <button id="tabTower" class="page-tab" role="tab" aria-selected="false">Tower</button>
-      <button id="tabAbout" class="page-tab" role="tab" aria-selected="false">About</button>
+    <div class="brand"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3a1.3 1.3 0 0 1 1.3 1.3c2 .6 3.2 2.2 3.2 4.7 0 3 .8 4 1.8 5H3.7c1-1 1.8-2 1.8-5 0-2.500 1.200-4.100 3.200-4.700A1.300 1.300 0 0 1 10 3zM8.300 16a1.800 1.800 0 0 0 3.400 0"/></svg><span>The Bell Room</span></div>
+    <nav class="tabs" role="tablist" aria-label="Pages">
+      <button role="tab" data-page="stage" class="active">Stage</button><button role="tab" data-page="forge">Bell Forge</button><button role="tab" data-page="tower">Tower</button><button role="tab" data-page="about">About</button>
     </nav>
-
-    <div class="preset-bar">
-      <button id="prevPreset" class="icon-btn" title="Previous Preset">◀</button>
-      <select id="presetSelect" aria-label="Preset Selector"></select>
-      <button id="nextPreset" class="icon-btn" title="Next Preset">▶</button>
-      <button id="randomBellBtn" class="gold-btn" title="Randomize Bell Forge parameters">✦ <span class="wide-only">Forge </span>Random</button>
+    <div class="presets">
+      <button id="prevPreset" class="btn square" aria-label="Previous preset"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M12.500 5l-5 5 5 5"/></svg></button>
+      <select id="presetSelect" aria-label="Preset"></select>
+      <button id="nextPreset" class="btn square" aria-label="Next preset"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M7.500 5l5 5-5 5"/></svg></button>
+      <button id="randomBellBtn" class="btn">Random bell</button>
     </div>
-
-    <div class="quick-tools">
-      <div class="seg-group">
-        <button id="undoBtn" class="seg-btn" title="Undo (Ctrl/Cmd+Z)" aria-label="Undo" disabled>↶</button>
-        <button id="redoBtn" class="seg-btn" title="Redo (Ctrl/Cmd+Shift+Z)" aria-label="Redo" disabled>↷</button>
-      </div>
-      <button id="compareBtn" class="seg-group compare" title="Compare two versions of the sound: click to switch between A and B. Right-click to copy this version to the other. The undo steps start again after a switch" aria-label="Compare A and B"><span class="on">A</span><span>B</span></button>
-      <div class="seg-group" id="bellCountGroup" title="Visible Bells on Table">
-        <button data-count="0" class="seg-btn active">8</button>
-        <button data-count="1" class="seg-btn">12</button>
-        <button data-count="2" class="seg-btn">16</button>
-      </div>
-      <button id="lightBtn" class="icon-btn" title="Toggle Day / Evening Lamp">☀</button>
-      <button id="resetCamBtn" class="icon-btn" title="Reset 3D Camera">↺</button>
-      <button id="panicBtn" class="icon-btn danger" title="All Sound Off (Panic)">■</button>
-      <div class="meter-box" title="Stereo Output Level">
-        <div class="meter-track"><div id="meterL" class="meter-fill"></div></div>
-        <div class="meter-track"><div id="meterR" class="meter-fill"></div></div>
-      </div>
+    <div class="tools">
+      <button id="undoBtn" class="btn square" aria-label="Undo" disabled><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M7.500 4L4 7.500 7.500 11M4 7.500h7.500a4.200 4.200 0 0 1 0 8.500H7"/></svg></button>
+      <button id="redoBtn" class="btn square" aria-label="Redo" disabled><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M12.500 4L16 7.500 12.500 11M16 7.500H8.500a4.200 4.200 0 0 0 0 8.500H13"/></svg></button>
+      <button id="compareBtn" class="btn compare" aria-label="Compare A and B"><b class="on">A</b><b>B</b></button>
+      <button id="panicBtn" class="btn square" aria-label="All sound off"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M6 6h8v8H6z"/></svg></button>
+    </div>
+    <div class="output">
+      <div class="knob-slot small" data-param="master_gain"></div>
+      <div class="meters"><i class="bar"><i id="meterL"></i></i><i class="bar"><i id="meterR"></i></i><button id="limiter" class="btn toggle">Limiter</button></div>
     </div>
   </header>
 
-  <!-- PAGE 1: STAGE (3D Hand-Shaking Room + Shaking Engine Deck) -->
-  <section id="pageStage" class="workspace-page active">
-    <div class="stage-wrap">
-      <div id="stage" class="stage">
-        <div id="bellGrid" class="bell-grid"></div>
-        <div class="stage-overlay-top">
-          <div class="stage-hint">Grab a bell &amp; wobble to shake, or play MIDI with Velocity / Mod Wheel / Poly Aftertouch</div>
-          <div class="expr-monitors">
-            <div class="expr-pill">
-              <span>MOD</span>
-              <div class="expr-bar"><div id="modBar" class="expr-fill"></div></div>
-            </div>
-            <div class="expr-pill">
-              <span>POLY AT</span>
-              <div class="expr-bar"><div id="atBar" class="expr-fill gold"></div></div>
-            </div>
-            <div class="expr-pill voices">
-              <span>VOICES</span>
-              <strong id="voiceCount">0</strong>
-            </div>
+  <main id="pageStage" class="page active">
+    <div id="stage" class="stage">
+      <div id="bellGrid" class="bell-grid"></div>
+      <div class="stage-top">
+        <div class="stage-tools">
+          <div id="bellCount" class="seg"><button data-val="0">8</button><button data-val="1">12</button><button data-val="2">16</button></div>
+          <span class="stage-word">bells</span>
+          <div id="lighting" class="seg"><button data-val="0">Day</button><button data-val="1">Evening</button></div>
+          <button id="resetCamBtn" class="btn">Reset view</button>
+        </div>
+        <div class="stage-live">
+          <span class="live-pill" id="modPill">Mod wheel <i class="bar"><i id="modBar"></i></i></span>
+          <span class="live-pill" id="atPill">Aftertouch <i class="bar"><i id="atBar"></i></i></span>
+          <span class="live-pill">Voices <b id="voiceCount">0</b></span>
+        </div>
+      </div>
+      <div class="stage-bottom"><span>Grab a bell and shake it &nbsp;·&nbsp; drag the room to look around &nbsp;·&nbsp; scroll to zoom</span><span id="tuningReadout"></span></div>
+    </div>
+    <section class="dock">
+      <div class="dock-choices">
+        <div class="labelled"><span>Shaken by</span><div id="shakeSource" class="seg"><button data-val="0" title="Every key gives one strike">Single strike</button><button data-val="1" title="The harder the key, the more shakes follow">Velocity</button><button data-val="2" title="Shakes for as long as the wheel is up">Mod wheel</button><button data-val="3" title="Pressing into a held key shakes its bell">Aftertouch</button><button data-val="4" title="Velocity, wheel and aftertouch together">Hybrid</button></div></div>
+        <div class="labelled"><span>Movement</span><div id="shakeAlgo" class="seg"><button data-val="0" title="Slows down a little; the back stroke is softer">Natural wrist</button><button data-val="1" title="The clapper swings freely and bounces off the rim">Pendulum</button><button data-val="2" title="Perfectly even strokes">Tremolo</button><button data-val="3" title="Faster and faster">Accelerando</button><button data-val="4" title="Every stroke bounces once">Double tap</button></div></div>
+      </div>
+      <div class="dock-body">
+        <canvas id="shakePicture" class="picture"></canvas>
+        <div class="rate-group"><div class="knob-slot" data-param="shake_rate"></div><div class="sync"><button id="shakeSync" class="btn toggle">Sync</button><select id="shakeDiv" aria-label="Length of one stroke"><option value="0">1/4</option><option value="1">1/8</option><option value="2">1/8T</option><option value="3">1/16</option><option value="4">1/16T</option><option value="5">1/32</option></select></div></div>
+        <div class="knobs "><div class="knob-slot" data-param="shake_max_count"></div><div class="knob-slot" data-param="shake_intensity"></div><div class="knob-slot" data-param="shake_taper"></div><div class="knob-slot" data-param="shake_humanize"></div><div class="knob-slot" data-param="hand_damp"></div></div>
+        <span class="rule"></span>
+        <div class="knobs "><div class="knob-slot" data-param="sample_mix" data-label="Recordings"></div><div class="knob-slot" data-param="reverb_mix"></div></div>
+      </div>
+    </section>
+  </main>
+
+  <main id="pageForge" class="page">
+    <div class="forge">
+      <section class="card c-bell"><header><h2>Bell</h2></header>
+        <div class="row two"><label class="field"><span>Bell model</span><select id="materialSelect"><option value="0">Handbell Brass</option><option value="1">Crystal Glass</option><option value="2">Church Bronze</option><option value="3">Tubular Chime</option><option value="4">Tibetan Bowl</option><option value="5">Celesta</option><option value="6">Gamelan</option><option value="7">Sleigh Bell</option><option value="8">Cathedral Gong</option><option value="9">Custom</option></select></label>
+        <div class="labelled"><span>Recordings</span><div id="sampleBank" class="seg"><button data-val="0">Handbell</button><button data-val="1">Crystal</button><button data-val="2">Bronze</button></div></div></div>
+        <div class="blend"><span>Bell model</span><input id="sampleMixSlider" type="range" min="0" max="100" step="1" aria-label="Balance between the bell model and the recordings"><span>Recordings</span></div>
+        <div class="knobs "><div class="knob-slot" data-param="strike_hardness"></div><div class="knob-slot" data-param="sample_pitch_offset"></div><div class="knob-slot" data-param="base_octave"></div></div>
+        <div class="row two"><label class="field"><span>Temperament</span><select id="tuningSelect"><option value="0">Equal</option><option value="1">Just intonation</option><option value="2">Pythagorean</option><option value="3">Quarter-comma meantone</option><option value="4">Septimal just</option></select></label><label class="field"><span>Most voices</span><select id="voiceLimit"><option value="0">16</option><option value="1">32</option><option value="2">48</option><option value="3">64</option></select></label></div></section>
+      <section class="card c-partials"><header><h2>Partials</h2></header>
+        <canvas id="partialPicture" class="picture grow"></canvas>
+        <div class="knobs "><div class="knob-slot" data-param="brightness"></div><div class="knob-slot" data-param="hf_damp"></div><div class="knob-slot" data-param="hum_level"></div><div class="knob-slot" data-param="tierce_tune"></div><div class="knob-slot" data-param="inharmonicity"></div><div class="knob-slot" data-param="pitch_drop"></div><div class="knob-slot" data-param="warble_depth"></div><div class="knob-slot" data-param="warble_rate"></div></div></section>
+      <section class="card c-strike"><header><h2>Strike and ring</h2></header>
+        <canvas id="ringPicture" class="picture grow"></canvas>
+        <div id="clapperType" class="seg fill wrap3"><button data-val="0">Brass ball</button><button data-val="1">Hard steel</button><button data-val="2">Soft felt</button><button data-val="3">Wood mallet</button><button data-val="4">Glass bead</button><button data-val="5">Bowed swell</button></div>
+        <div class="knobs "><div class="knob-slot" data-param="attack_ms"></div><div class="knob-slot" data-param="clapper_level"></div><div class="knob-slot" data-param="jingle_amount"></div><div class="knob-slot" data-param="sympathy"></div><div class="knob-slot" data-param="sample_decay"></div><div class="knob-slot" data-param="modal_decay"></div></div></section>
+      <section class="card c-swing"><header><h2>Swing</h2></header>
+        <canvas id="swingPicture" class="picture grow"></canvas>
+        <div class="knobs "><div class="knob-slot" data-param="doppler_amount"></div><div class="knob-slot" data-param="doppler_rate"></div><div class="knob-slot" data-param="doppler_mix"></div></div></section>
+      <section class="card c-filter"><header><h2>Tone</h2><div id="filterMode" class="seg"><button data-val="0">Low</button><button data-val="1">Band</button><button data-val="2">High</button><button data-val="3">Tilt</button></div></header>
+        <canvas id="filterPicture" class="picture grow"></canvas>
+        <div class="knobs "><div class="knob-slot" data-param="filter_cutoff"></div><div class="knob-slot" data-param="filter_res"></div><div class="knob-slot" data-param="filter_vel"></div><div class="knob-slot" data-param="saturation"></div><div class="knob-slot" data-param="stereo_width"></div></div></section>
+      <section class="card c-room"><header><h2>Room and microphones</h2><span id="spaceName" class="note"></span></header>
+        <div class="room">
+          <canvas id="roomPicture" class="picture"></canvas>
+          <div class="room-side">
+            <div class="row space-row"><label class="field"><span>Space</span><select id="spaceSelect"><option value="0">Room model</option><option value="1">Cathedral</option><option value="2">Village church</option><option value="3">Ringing chamber</option><option value="4">Stone cistern</option><option value="5">My impulse response</option></select></label><button id="loadSpaceBtn" class="btn">Load…</button></div>
+            <div class="row two"><label class="field"><span>Microphones</span><select id="micConfig"><option value="0">XY</option><option value="1">ORTF</option><option value="2">Spaced pair</option><option value="3">Mid-side</option><option value="4">Binaural</option></select></label><label class="field"><span>Walls</span><select id="roomSurface"><option value="0">Wood</option><option value="1">Stone</option><option value="2">Hall</option><option value="3">Velvet</option></select></label></div>
+            <div class="knobs three"><div class="knob-slot" data-param="reverb_mix"></div><div class="knob-slot" data-param="reverb_size"></div><div class="knob-slot" data-param="reverb_decay"></div><div class="knob-slot" data-param="reverb_damp"></div><div class="knob-slot" data-param="reverb_predelay"></div><div class="knob-slot" data-param="reverb_shimmer"></div></div>
           </div>
+        </div></section>
+    </div>
+  </main>
+
+  <main id="pageTower" class="page">
+    <div class="tower">
+      <section class="card t-set"><header><h2>Set of bells</h2></header>
+        <div id="bellSet" class="seg fill wrap3 tall"><button data-val="0" title="The bell from the Bell Forge">As forged</button><button data-val="1">Handbells</button><button data-val="2">Tower bells</button><button data-val="3">Carillon</button><button data-val="4">Chimes</button><button data-val="5">Glasses</button><button data-val="6">Sleigh bells</button><button data-val="7">Cowbells</button><button data-val="8">Temple bowls</button></div>
+        <h3>Technique</h3>
+        <div id="technique" class="seg fill wrap4"><button data-val="0" title="Rings until the key goes up, then Hand Damp">Ring</button><button data-val="1" title="Never damped by the key">Let vibrate</button><button data-val="2" title="The thumb rests on the bell">Thumb damp</button><button data-val="3" title="The clapper is thrown by hand, the bell lies on the table">Pluck</button><button data-val="4" title="The bell is struck on the padded table">Martellato</button><button data-val="5" title="Struck on the table and lifted at once">Mart. lift</button><button data-val="6" title="A yarn mallet on a hanging bell">Mallet</button><button data-val="7" title="A mallet on a bell lying on the table">Muted mallet</button><button data-val="8" title="The ringing bell touches the table on every half beat">Echo</button><button data-val="9" title="A slow swing at arm's length">Tower swing</button><button data-val="10" title="Turned in small circles">Gyro</button></div>
+        <p id="techniqueHint" class="hint" role="status"></p>
+        <div class="set-foot"><div class="knobs "><div class="knob-slot" data-param="size_tracking"></div><div class="knob-slot" data-param="symp_bells"></div><div class="knob-slot" data-param="hand_damp"></div></div><div class="switch-line"><button id="techniqueKeys" class="btn toggle">Key switches</button><span>C0 to A♯0 choose the technique</span></div></div></section>
+      <section class="card t-ring"><header><h2>Change ringing</h2><span id="ringReadout" class="note"></span></header>
+        <div class="ring-bar">
+          <label class="field"><span>Method</span><select id="ringMethod"></select></label>
+          <label class="field"><span>Rings</span><select id="ringStart"><option value="0">With the host's playback</option><option value="1">While keys are held</option><option value="2">At once</option></select></label>
+          <div class="sync"><button id="ringSync" class="btn toggle">Sync</button><select id="ringDiv" aria-label="Time between bells"><option value="0">1/4</option><option value="1">1/8</option><option value="2">1/8T</option><option value="3">1/16</option><option value="4">1/16T</option><option value="5">1/32</option></select></div>
+          <div class="knobs "><div class="knob-slot" data-param="ring_gap"></div><div class="knob-slot" data-param="ring_tenor"></div><div class="knob-slot" data-param="ring_striking"></div></div>
         </div>
-        <div class="stage-overlay-bottom">
-          <span id="tuningReadout">EQUAL TEMPERAMENT · OCT 0</span>
-          <span id="stageHintRight">Drag empty room to orbit · Scroll to zoom</span>
-        </div>
+        <canvas id="courseCanvas" class="picture grow"></canvas></section>
+      <section class="card t-own"><header><h2>Your own recordings</h2><span class="note">Kept inside your project</span></header>
+        <div class="button-line"><button id="loadBellsBtn" class="btn">Load recordings…</button><button id="clearBellsBtn" class="btn">Use the built-in bells</button></div>
+        <div id="userBellList" class="user-bells"></div></section>
+      <section class="card t-setup"><header><h2>Tuning and setup</h2><span id="towerMessage" class="note message" role="status"></span></header>
+        <div class="row tuning-row"><label class="field"><span>Scale</span><select id="scaleSelect"></select></label><button id="loadTuningBtn" class="btn">Load .scl or .kbm…</button><button id="mtsToggle" class="btn toggle">MTS-ESP</button></div>
+        <div class="setup">
+          <button id="mpeToggle" class="btn toggle">MPE</button><span>Note bend <input id="mpeRange" type="number" min="1" max="96" value="48"> st &nbsp; Pitch wheel <input id="bendRange" type="number" min="0" max="24" value="2"> st</span>
+          <button id="phoneToggle" class="btn toggle">Phone shaking</button><span>Port <input id="phonePort" type="number" min="1024" max="65535" value="9000"> <em id="phoneHint"></em></span>
+          <button id="separateToggle" class="btn toggle">Split outputs</button><span>Each bell to an output pair that you switch on in your DAW</span>
+          <button id="lowPowerToggle" class="btn toggle">Low-power 3D</button><span>Fewer frames and no shadows, for busy projects</span>
+        </div></section>
+    </div>
+  </main>
+
+  <main id="pageAbout" class="page">
+    <div class="about">
+      <header><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3a1.3 1.3 0 0 1 1.3 1.3c2 .6 3.2 2.2 3.2 4.7 0 3 .8 4 1.8 5H3.7c1-1 1.8-2 1.8-5 0-2.500 1.200-4.100 3.200-4.700A1.300 1.300 0 0 1 10 3zM8.300 16a1.800 1.800 0 0 0 3.400 0"/></svg><div><h1>The Bell Room</h1><p>Version <span id="version">1.0.0</span> &nbsp;·&nbsp; crafted and signed by <b>Matthew Tyas (mtyas)</b></p></div></header>
+      <div class="about-columns">
+        <section class="card "><header><h2>About</h2></header><p>Hi, I’m <b>Matthew Tyas (mtyas)</b>, a musician, composer and independent audio developer making tactile, expressive instruments and playful 3D spaces for sound.</p><p><b>The Bell Room</b> began as a 3D bell-ringing room on the web and grew into a full instrument: recorded bells and a physical bell model, hands that shake with velocity, mod wheel and aftertouch, a swinging-bell Doppler, and microphones you can place in the room.</p></section>
+        <section class="card "><header><h2>Links</h2></header><button class="link" data-url="https://mtyas.com"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.500a7.500 7.500 0 1 0 0 15 7.500 7.500 0 0 0 0-15zM2.500 10h15M10 2.500c2.500 2.200 2.500 12.800 0 15M10 2.500c-2.500 2.200-2.500 12.800 0 15"/></svg><span><b>mtyas.com</b><em>Music, plugins and experiments</em></span><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M7 5h8v8M15 5L5 15"/></svg></button><button class="link" data-url="https://ko-fi.com/mtyas"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M4 7h10v5a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4zM14 8.500h1.500a1.800 1.800 0 0 1 0 3.600H14M7 2.500v2M11 2.500v2"/></svg><span><b>Support me on Ko-fi</b><em>A coffee helps to fund free and open-source plugins</em></span><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M7 5h8v8M15 5L5 15"/></svg></button><button class="link" data-url="https://github.com/mtyas/the-bell-room"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6.500l7-3.500 7 3.500v7L10 17l-7-3.500zM3 6.500l7 3.500 7-3.500M10 10v7"/></svg><span><b>Source code and releases</b><em>github.com/mtyas/the-bell-room</em></span><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M7 5h8v8M15 5L5 15"/></svg></button></section>
+        <section class="card wide"><header><h2>Credits</h2></header><p>Sound: 18 bell recordings at 48 kHz, a stereo model of 12 partials, five shaking movements with a real pendulum clapper, first echoes from all six walls and an eight-line reverb.</p><p>Built with <b>JUCE 8</b> (AGPLv3), <b>clap-juce-extensions</b> and <b>CLAP</b> (MIT), <b>Three.js</b> and <b>WebXR Input Profiles</b> (MIT), and Poly Haven oak and studio light (CC0). The Bell Room is free software under the AGPLv3.</p></section>
       </div>
     </div>
-
-    <!-- Shaking & Performance Dock -->
-    <div class="shaking-dock">
-      <div class="dock-section source-algo">
-        <div class="dock-block">
-          <label class="micro-label">SHAKE CONTROL SOURCE</label>
-          <div id="shakeSourcePills" class="pill-row">
-            <button data-val="0" class="pill">Single</button>
-            <button data-val="1" class="pill active">Velocity</button>
-            <button data-val="2" class="pill">Mod Wheel</button>
-            <button data-val="3" class="pill">Poly AT</button>
-            <button data-val="4" class="pill">Hybrid</button>
-          </div>
-        </div>
-        <div class="dock-block">
-          <label class="micro-label">SHAKING ALGORITHM</label>
-          <div id="shakeAlgoPills" class="pill-row">
-            <button data-val="0" class="pill active">Natural Wrist</button>
-            <button data-val="1" class="pill">Pendulum Bounce</button>
-            <button data-val="2" class="pill">Tremolo Roll</button>
-            <button data-val="3" class="pill">Accelerando</button>
-            <button data-val="4" class="pill">Double-Tap</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="dock-divider"></div>
-
-      <div class="dock-knobs">
-        <div class="sync-cluster">
-          <div class="knob-slot" data-param="shake_rate" data-label="Rate" data-min="1.5" data-max="22" data-step="0.05" data-def="7.5" data-unit="Hz"></div>
-          <div class="sync-controls">
-            <button id="syncToggle" class="mini-toggle" title="Lock shake rate to DAW BPM">SYNC</button>
-            <select id="syncDivSelect" class="mini-select" aria-label="Sync Division">
-              <option value="0">1/4</option>
-              <option value="1">1/8</option>
-              <option value="2">1/8T</option>
-              <option value="3" selected>1/16</option>
-              <option value="4">1/16T</option>
-              <option value="5">1/32</option>
-            </select>
-          </div>
-        </div>
-        <div class="knob-slot" data-param="shake_max_count" data-label="Max Shakes" data-min="1" data-max="16" data-step="1" data-def="8" data-unit=""></div>
-        <div class="knob-slot" data-param="shake_intensity" data-label="Intensity" data-min="0" data-max="100" data-step="0.5" data-def="75" data-unit="%"></div>
-        <div class="knob-slot" data-param="shake_humanize" data-label="Humanize" data-min="0" data-max="100" data-step="0.5" data-def="22" data-unit="%"></div>
-        <div class="knob-slot" data-param="shake_taper" data-label="Taper" data-min="-100" data-max="50" data-step="1" data-def="-35" data-unit="%"></div>
-        <div class="knob-slot" data-param="hand_damp" data-label="Hand Damp" data-min="0" data-max="100" data-step="0.5" data-def="15" data-unit="%"></div>
-        <div class="knob-slot" data-param="sample_mix" data-label="Sample/Modal" data-min="0" data-max="100" data-step="0.5" data-def="60" data-unit="%"></div>
-        <div class="knob-slot" data-param="reverb_mix" data-label="Reverb" data-min="0" data-max="100" data-step="0.5" data-def="35" data-unit="%"></div>
-        <div class="knob-slot" data-param="master_gain" data-label="Master" data-min="0" data-max="100" data-step="0.5" data-def="78" data-unit="%"></div>
-      </div>
-    </div>
-  </section>
-
-  <!-- PAGE 2: BELL FORGE (Extensive Sound Design Studio) -->
-  <section id="pageForge" class="workspace-page">
-    <div class="forge-grid">
-      <!-- Card 1: Hybrid Source & Material -->
-      <div class="forge-card">
-        <div class="card-head">
-          <h2>1 · Hybrid Source &amp; Tuning</h2>
-          <span class="card-sub">Original 48 kHz samples + modal engine</span>
-        </div>
-
-        <div class="field-row">
-          <div>
-            <label class="micro-label">SAMPLE BANK</label>
-            <div id="sampleBankPills" class="pill-row">
-              <button data-val="0" class="pill active">Handbell</button>
-              <button data-val="1" class="pill">Crystal</button>
-              <button data-val="2" class="pill">Bronze</button>
-            </div>
-          </div>
-          <div>
-            <label class="micro-label">MATERIAL GEOMETRY</label>
-            <select id="materialSelect" class="dark-select">
-              <option value="0">Handbell Brass</option>
-              <option value="1">Crystal Glass</option>
-              <option value="2">Church Bronze</option>
-              <option value="3">Tubular Chime</option>
-              <option value="4">Tibetan Bowl</option>
-              <option value="5">Celesta</option>
-              <option value="6">Gamelan</option>
-              <option value="7">Sleigh Bell</option>
-              <option value="8">Cathedral Gong</option>
-              <option value="9">Custom</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="morph-bar-wrap">
-          <div class="morph-labels">
-            <span>PURE MODAL SYNTH</span>
-            <strong id="sampleMixReadout">60% SAMPLE</strong>
-            <span>PURE ORIGINAL SAMPLE</span>
-          </div>
-          <input id="sampleMixSlider" class="gold-range" type="range" min="0" max="100" step="0.5" value="60">
-        </div>
-
-        <div class="knob-grid-4">
-          <div class="knob-slot" data-param="strike_hardness" data-label="Hardness" data-min="0" data-max="100" data-step="0.5" data-def="50" data-unit="%"></div>
-          <div class="knob-slot" data-param="sample_pitch_offset" data-label="Smp Pitch" data-min="-12" data-max="12" data-step="0.1" data-def="0" data-unit="st"></div>
-          <div class="knob-slot" data-param="sample_decay" data-label="Smp Decay" data-min="0.15" data-max="10" data-step="0.05" data-def="4.5" data-unit="s"></div>
-          <div class="knob-slot" data-param="base_octave" data-label="Octave" data-min="-2" data-max="2" data-step="1" data-def="0" data-unit="oct"></div>
-        </div>
-
-        <div class="field-row bottom-align">
-          <div>
-            <label class="micro-label">TUNING TEMPERAMENT</label>
-            <select id="tuningSelect" class="dark-select">
-              <option value="0">Equal Temperament</option>
-              <option value="1">Just Intonation</option>
-              <option value="2">Pythagorean</option>
-              <option value="3">Quarter-Comma Meantone</option>
-              <option value="4">Septimal (7-Limit) Just</option>
-            </select>
-          </div>
-          <div>
-            <label class="micro-label">POLYPHONY LIMIT</label>
-            <select id="voiceLimitSelect" class="dark-select">
-              <option value="0">16 Voices</option>
-              <option value="1">32 Voices</option>
-              <option value="2" selected>48 Voices</option>
-              <option value="3">64 Voices</option>
-            </select>
-          </div>
-        </div>
-      </div>
-
-      <!-- Card 2: Modal Harmonics Sculptor -->
-      <div class="forge-card">
-        <div class="card-head">
-          <h2>2 · Modal Harmonics Sculptor</h2>
-          <span class="card-sub">Drag partial bars directly to sculpt overtones</span>
-        </div>
-
-        <div class="partial-canvas-wrap">
-          <canvas id="partialCanvas" width="480" height="96"></canvas>
-        </div>
-
-        <div class="knob-grid-5">
-          <div class="knob-slot" data-param="inharmonicity" data-label="Inharmonic" data-min="0.5" data-max="1.8" data-step="0.005" data-def="1.0" data-unit=""></div>
-          <div class="knob-slot" data-param="tierce_tune" data-label="Tierce ±" data-min="-1" data-max="1" data-step="0.01" data-def="0" data-unit=""></div>
-          <div class="knob-slot" data-param="hum_level" data-label="Hum Sub" data-min="0" data-max="150" data-step="0.5" data-def="35" data-unit="%"></div>
-          <div class="knob-slot" data-param="brightness" data-label="Brightness" data-min="0" data-max="100" data-step="0.5" data-def="55" data-unit="%"></div>
-          <div class="knob-slot" data-param="pitch_drop" data-label="Pitch Droop" data-min="-50" data-max="50" data-step="0.5" data-def="-8" data-unit="ct"></div>
-          <div class="knob-slot" data-param="warble_depth" data-label="Warble" data-min="0" data-max="100" data-step="0.5" data-def="25" data-unit="%"></div>
-          <div class="knob-slot" data-param="warble_rate" data-label="Warble Hz" data-min="0.2" data-max="12" data-step="0.05" data-def="2.4" data-unit="Hz"></div>
-          <div class="knob-slot" data-param="modal_decay" data-label="Modal Decay" data-min="0.15" data-max="12" data-step="0.05" data-def="4.2" data-unit="s"></div>
-          <div class="knob-slot" data-param="hf_damp" data-label="HF Damp" data-min="0" data-max="100" data-step="0.5" data-def="45" data-unit="%"></div>
-        </div>
-      </div>
-
-      <!-- Card 3: Clapper, Shimmer & Bell Motion -->
-      <div class="forge-card">
-        <div class="card-head">
-          <h2>3 · Clapper, Shimmer &amp; Bell Motion</h2>
-          <span class="card-sub">Impact articulation, harmonic shimmer &amp; swinging Doppler</span>
-        </div>
-
-        <label class="micro-label">CLAPPER / MALLET MATERIAL</label>
-        <div id="clapperPills" class="pill-row wrap">
-          <button data-val="0" class="pill active">Brass Ball</button>
-          <button data-val="1" class="pill">Hard Steel</button>
-          <button data-val="2" class="pill">Soft Felt</button>
-          <button data-val="3" class="pill">Wood Mallet</button>
-          <button data-val="4" class="pill">Glass Bead</button>
-          <button data-val="5" class="pill">Bowed Swell</button>
-        </div>
-
-        <div class="knob-grid-4">
-          <div class="knob-slot" data-param="clapper_level" data-label="Impact" data-min="0" data-max="100" data-step="0.5" data-def="35" data-unit="%"></div>
-          <div class="knob-slot" data-param="attack_ms" data-label="Attack" data-min="0.2" data-max="600" data-step="0.2" data-def="2.0" data-unit="ms"></div>
-          <div class="knob-slot" data-param="jingle_amount" data-label="Shimmer" data-min="0" data-max="100" data-step="0.5" data-def="12" data-unit="%"></div>
-          <div class="knob-slot" data-param="sympathy" data-label="Sympathy" data-min="0" data-max="100" data-step="0.5" data-def="20" data-unit="%"></div>
-        </div>
-
-        <div class="motion-strip">
-          <div class="motion-head">
-            <label class="micro-label">SWINGING BELL DOPPLER (VIBRATO ↔ TREMOLO)</label>
-          </div>
-          <div class="knob-grid-3">
-            <div class="knob-slot" data-param="doppler_amount" data-label="Doppler" data-min="0" data-max="100" data-step="0.5" data-def="28" data-unit="%"></div>
-            <div class="knob-slot" data-param="doppler_rate" data-label="Swing Hz" data-min="0.3" data-max="8" data-step="0.05" data-def="2.2" data-unit="Hz"></div>
-            <div class="knob-slot" data-param="doppler_mix" data-label="Vib↔Trem" data-min="-100" data-max="100" data-step="1" data-def="0" data-unit="%"></div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Card 4: Virtual Mic Room & Space -->
-      <div class="forge-card">
-        <div class="card-head">
-          <h2>4 · Virtual Mic Room &amp; Space</h2>
-          <div class="card-actions">
-            <button id="limiterToggle" class="mini-toggle active" title="Output Glue & Limiter">LIMITER ON</button>
-          </div>
-        </div>
-
-        <div class="room-mic-row">
-          <div class="mic-pad-wrap" title="Drag mic to place in room · Scroll for height · Double-click to center">
-            <canvas id="micRoomCanvas" width="210" height="126"></canvas>
-            <div id="micReadout" class="mic-readout">1.35 m · X 0.00 · H 1.50 m</div>
-          </div>
-
-          <div class="mic-side-controls">
-            <div>
-              <label class="micro-label">MIC CONFIGURATION</label>
-              <select id="micConfigSelect" class="dark-select">
-                <option value="0">XY Coincident</option>
-                <option value="1" selected>ORTF Stereo</option>
-                <option value="2">Spaced A/B</option>
-                <option value="3">Mid-Side</option>
-                <option value="4">Binaural</option>
-              </select>
-            </div>
-            <div>
-              <label class="micro-label">ROOM SURFACE</label>
-              <select id="roomSurfaceSelect" class="dark-select">
-                <option value="0" selected>Wood Parlor</option>
-                <option value="1">Stone Chapel</option>
-                <option value="2">Concert Hall</option>
-                <option value="3">Velvet Studio</option>
-              </select>
-            </div>
-            <div>
-              <label class="micro-label">FILTER MODE</label>
-              <div id="filterModePills" class="pill-row">
-                <button data-val="0" class="pill active">LP</button>
-                <button data-val="1" class="pill">BP</button>
-                <button data-val="2" class="pill">HP</button>
-                <button data-val="3" class="pill">Tilt</button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="knob-grid-5">
-          <div class="knob-slot" data-param="mic_height" data-label="Mic Height" data-min="0.3" data-max="3.5" data-step="0.05" data-def="1.5" data-unit="m"></div>
-          <div class="knob-slot" data-param="filter_cutoff" data-label="Cutoff" data-min="150" data-max="20000" data-step="10" data-def="16000" data-unit="Hz"></div>
-          <div class="knob-slot" data-param="saturation" data-label="Brass Drive" data-min="0" data-max="100" data-step="0.5" data-def="10" data-unit="%"></div>
-          <div class="knob-slot" data-param="stereo_width" data-label="Width" data-min="0" data-max="150" data-step="0.5" data-def="100" data-unit="%"></div>
-          <div class="knob-slot" data-param="reverb_mix" data-label="Reverb Mix" data-min="0" data-max="100" data-step="0.5" data-def="35" data-unit="%"></div>
-          <div class="knob-slot" data-param="reverb_size" data-label="Room Size" data-min="10" data-max="100" data-step="0.5" data-def="55" data-unit="%"></div>
-          <div class="knob-slot" data-param="reverb_decay" data-label="Decay" data-min="0.3" data-max="12" data-step="0.05" data-def="2.4" data-unit="s"></div>
-          <div class="knob-slot" data-param="reverb_damp" data-label="Damping" data-min="0" data-max="100" data-step="0.5" data-def="40" data-unit="%"></div>
-          <div class="knob-slot" data-param="reverb_shimmer" data-label="Oct Shim" data-min="0" data-max="100" data-step="0.5" data-def="0" data-unit="%"></div>
-          <div class="knob-slot" data-param="filter_res" data-label="Resonance" data-min="0" data-max="90" data-step="0.5" data-def="10" data-unit="%"></div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Audition Strip -->
-    <div class="audition-bar">
-      <div class="audition-label">AUDITION</div>
-      <div id="auditionKeys" class="audition-keys"></div>
-      <button id="auditionShakeBtn" class="gold-btn">Hold &amp; Shake C5</button>
-    </div>
-  </section>
-
-  <!-- PAGE: TOWER (bell sets, techniques, change ringing, own sounds, tuning) -->
-  <section id="pageTower" class="workspace-page">
-    <div class="forge-grid tower-grid">
-      <div class="forge-card">
-        <div class="card-head">
-          <h2>Bell Set &amp; Handbell Technique</h2>
-          <span class="card-sub">Families of bells, each tuned bell by bell</span>
-        </div>
-        <label class="micro-label">BELL SET</label>
-        <div id="bellSetPills" class="pill-row wrap">
-          <button data-val="0" class="pill active" title="The material and partials from the Bell Forge">As Forged</button>
-          <button data-val="1" class="pill">Handbells</button>
-          <button data-val="2" class="pill">Tower Bells</button>
-          <button data-val="3" class="pill">Carillon</button>
-          <button data-val="4" class="pill">Chimes</button>
-          <button data-val="5" class="pill">Glasses</button>
-          <button data-val="6" class="pill">Sleigh Bells</button>
-          <button data-val="7" class="pill">Cowbells</button>
-          <button data-val="8" class="pill">Temple Bowls</button>
-        </div>
-        <div class="tower-split">
-          <div>
-            <div class="label-line">
-              <label class="micro-label">TECHNIQUE</label>
-              <button id="techniqueKeysToggle" class="mini-toggle" title="The keys C0 to A♯0 choose the technique and make no sound">KEYS C0–A♯0</button>
-            </div>
-            <div id="techniquePills" class="pill-row wrap">
-              <button data-val="0" class="pill active" title="Rings until the key goes up, then Hand Damp">Ring</button>
-              <button data-val="1" class="pill" title="Never damped by the key">Let Vibrate</button>
-              <button data-val="2" class="pill" title="The thumb rests on the bell">Thumb Damp</button>
-              <button data-val="3" class="pill" title="The clapper is thrown by hand, the bell lies on the table">Pluck</button>
-              <button data-val="4" class="pill" title="The bell is struck on the padded table">Martellato</button>
-              <button data-val="5" class="pill" title="Struck on the table and lifted at once">Mart. Lift</button>
-              <button data-val="6" class="pill" title="A yarn mallet on a hanging bell">Mallet</button>
-              <button data-val="7" class="pill" title="A mallet on a bell lying on the table">Muted Mallet</button>
-              <button data-val="8" class="pill" title="The ringing bell touches the table on every half beat">Echo</button>
-              <button data-val="9" class="pill" title="A slow swing at arm's length">Tower Swing</button>
-              <button data-val="10" class="pill" title="Turned in small circles">Gyro</button>
-            </div>
-            <p id="techniqueHint" class="hint-line" role="status"></p>
-          </div>
-          <div class="knob-pair">
-            <div class="knob-slot" data-param="size_tracking" data-label="Bell Size" data-min="0" data-max="100" data-step="0.5" data-def="0" data-unit="%"></div>
-            <div class="knob-slot" data-param="symp_bells" data-label="Answering" data-min="0" data-max="100" data-step="0.5" data-def="0" data-unit="%"></div>
-          </div>
-        </div>
-      </div>
-
-      <div class="forge-card">
-        <div class="card-head">
-          <h2>Change Ringing</h2>
-          <span id="ringReadout" class="card-sub">Rings by itself, a different order every time</span>
-        </div>
-        <div class="ring-row">
-          <div class="ring-controls">
-            <select id="ringMethodSelect" class="dark-select" aria-label="Ringing method"></select>
-            <select id="ringStartSelect" class="dark-select" aria-label="When the bells ring">
-              <option value="0">With the host's playback</option>
-              <option value="1">While keys are held</option>
-              <option value="2">At once</option>
-            </select>
-            <div class="ring-sync">
-              <button id="ringSyncToggle" class="mini-toggle" title="One bell for every division of the host's tempo">SYNC</button>
-              <select id="ringDivSelect" class="mini-select" aria-label="Time between bells">
-                <option value="0">1/4</option><option value="1">1/8</option><option value="2">1/8T</option>
-                <option value="3" selected>1/16</option><option value="4">1/16T</option><option value="5">1/32</option>
-              </select>
-            </div>
-            <div class="knob-grid-3">
-              <div class="knob-slot" data-param="ring_gap" data-label="Bell Gap" data-min="60" data-max="800" data-step="1" data-def="220" data-unit="ms"></div>
-              <div class="knob-slot" data-param="ring_tenor" data-label="Tenor" data-min="36" data-max="84" data-step="1" data-def="60" data-format="note"></div>
-              <div class="knob-slot" data-param="ring_striking" data-label="Uneven" data-min="0" data-max="100" data-step="0.5" data-def="15" data-unit="%"></div>
-            </div>
-          </div>
-          <div class="course-wrap" title="The method on paper: the red line is the treble, the blue one bell 2">
-            <canvas id="courseCanvas"></canvas>
-          </div>
-        </div>
-      </div>
-
-      <div class="forge-card">
-        <div class="card-head">
-          <h2>Your Bells &amp; Spaces</h2>
-          <span class="card-sub">Kept inside your project</span>
-        </div>
-        <div class="field-row">
-          <div>
-            <label class="micro-label">SPACE</label>
-            <select id="spaceSelect" class="dark-select">
-              <option value="0">Room Model (Bell Forge)</option>
-              <option value="1">Cathedral</option>
-              <option value="2">Village Church</option>
-              <option value="3">Ringing Chamber</option>
-              <option value="4">Stone Cistern</option>
-              <option value="5">My Impulse Response</option>
-            </select>
-          </div>
-          <div class="button-line">
-            <button id="loadSpaceBtn" class="gold-btn">Load impulse…</button>
-            <button id="clearSpaceBtn" class="mini-toggle">CLEAR</button>
-            <span id="spaceName" class="card-sub"></span>
-          </div>
-        </div>
-        <div class="label-line">
-          <label class="micro-label">YOUR OWN BELLS</label>
-          <span class="card-sub">Name files like “Bell C5 soft” and “Bell C5 hard”</span>
-        </div>
-        <div class="button-line">
-          <button id="loadBellsBtn" class="gold-btn">Load recordings…</button>
-          <button id="clearBellsBtn" class="mini-toggle">USE BUILT-IN</button>
-        </div>
-        <div id="userBellList" class="user-bells"></div>
-      </div>
-
-      <div class="forge-card">
-        <div class="card-head">
-          <h2>Tuning, MPE &amp; Phone</h2>
-          <span id="towerMessage" class="card-sub message" role="status"></span>
-        </div>
-        <div class="field-row">
-          <div>
-            <label class="micro-label">TUNING</label>
-            <select id="scaleSelect" class="dark-select"></select>
-          </div>
-          <div class="button-line">
-            <button id="loadTuningBtn" class="gold-btn">Load .scl / .kbm…</button>
-            <button id="mtsToggle" class="mini-toggle" title="Follow an MTS-ESP master when one is running">MTS-ESP</button>
-          </div>
-        </div>
-        <div class="settings-line">
-          <button id="mpeToggle" class="mini-toggle" title="Each note bends and shakes on its own">MPE</button>
-          <label>Note bend <input id="mpeRange" type="number" min="1" max="96" step="1" value="48"> st</label>
-          <label>Pitch wheel <input id="bendRange" type="number" min="0" max="24" step="1" value="2"> st</label>
-        </div>
-        <div class="settings-line">
-          <button id="phoneToggle" class="mini-toggle" title="Listens for OSC messages from your network while this is on">PHONE SHAKING</button>
-          <label>Port <input id="phonePort" type="number" min="1024" max="65535" step="1" value="9000"></label>
-          <span id="phoneHint" class="card-sub">Shake with a phone app that sends its motion sensor over OSC</span>
-        </div>
-        <div class="settings-line">
-          <button id="lowPowerToggle" class="mini-toggle" title="Fewer frames, no shadows">LOW-POWER 3D</button>
-          <span class="card-sub">For laptops on battery and busy projects</span>
-        </div>
-        <div class="settings-line">
-          <button id="separateToggle" class="mini-toggle" title="Off: every bell plays through the main output">SPLIT OUTPUTS</button>
-          <span class="card-sub">Bells 1–8 (and 9–16) each to an output pair you have switched on in your DAW</span>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- PAGE 3: ABOUT (mtyas signature, bio & links) -->
-  <section id="pageAbout" class="workspace-page">
-    <div class="about-shell">
-      <div class="about-hero">
-        <div class="about-crest">🔔</div>
-        <div>
-          <div class="about-eyebrow">CLAP · VST3 · AU · STANDALONE INSTRUMENT</div>
-          <h1>The Bell Room <span class="about-ver">v1.0.0</span></h1>
-          <p class="about-signed">Crafted &amp; signed by <strong>Matthew Tyas</strong> <span class="sig-pill">mtyas</span></p>
-        </div>
-      </div>
-
-      <div class="about-grid">
-        <div class="forge-card about-card">
-          <div class="card-head">
-            <h2>About the Creator</h2>
-            <span class="card-sub">Musician · Sound Designer · Instrument Maker</span>
-          </div>
-          <p class="about-copy">
-            Hi, I’m <strong>Matthew Tyas (mtyas)</strong> — a musician, composer, and independent audio developer creating tactile, expressive virtual instruments and playful 3D sonic spaces.
-          </p>
-          <p class="about-copy">
-            <strong>The Bell Room</strong> started as an interactive 3D web bell-ringing room and grew into a full hybrid physical-modal &amp; sampled instrument plugin featuring velocity, mod-wheel, and polyphonic-aftertouch shaking algorithms, swinging-bell Doppler motion, and 3D virtual microphone room acoustics.
-          </p>
-          <div class="about-signoff">
-            <span>Signed:</span> <strong>mtyas</strong> · <span>com.mtyas.the-bell-room</span>
-          </div>
-        </div>
-
-        <div class="forge-card about-card">
-          <div class="card-head">
-            <h2>Links &amp; Support</h2>
-            <span class="card-sub">Visit, explore more instruments, or buy a coffee</span>
-          </div>
-          <div class="about-links">
-            <button class="link-card" data-url="https://mtyas.com">
-              <div class="link-icon">🌐</div>
-              <div class="link-body">
-                <strong>mtyas.com</strong>
-                <span>Official website, music, plugins &amp; sonic experiments</span>
-              </div>
-              <span class="link-arrow">↗</span>
-            </button>
-
-            <button class="link-card kofi" data-url="https://ko-fi.com/mtyas">
-              <div class="link-icon">☕</div>
-              <div class="link-body">
-                <strong>Support me on Ko-fi (ko-fi.com/mtyas)</strong>
-                <span>If you enjoy The Bell Room, a coffee helps fund future free &amp; open-source plugins</span>
-              </div>
-              <span class="link-arrow">↗</span>
-            </button>
-
-            <button class="link-card" data-url="https://github.com/mtyas/the-bell-room">
-              <div class="link-icon">📦</div>
-              <div class="link-body">
-                <strong>github.com/mtyas/the-bell-room</strong>
-                <span>Source code, documentation, issue tracker &amp; Windows/macOS releases</span>
-              </div>
-              <span class="link-arrow">↗</span>
-            </button>
-          </div>
-        </div>
-
-        <div class="forge-card about-card wide-card">
-          <div class="card-head">
-            <h2>Engine Architecture &amp; Open-Source Credits</h2>
-            <span class="card-sub">AGPLv3 · Cross-platform Windows &amp; macOS</span>
-          </div>
-          <div class="credits-grid">
-            <div>
-              <strong>Sound &amp; Physics Engine</strong>
-              <p>18 embedded 48 kHz multi-velocity bell samples + 12-partial stereo modal resonators, 5 shaking algorithms (with 2nd-order pendulum clapper physics), coupled Doppler vibrato/tremolo, and 6-wall image-source virtual mic acoustics feeding an 8-channel Hadamard FDN &amp; octave shimmer.</p>
-            </div>
-            <div>
-              <strong>Frameworks &amp; Bundled Assets</strong>
-              <p>Built with <strong>JUCE 8</strong> (AGPLv3), <strong>clap-juce-extensions</strong> &amp; <strong>CLAP</strong> (MIT), <strong>Three.js</strong> &amp; <strong>WebXR Input Profiles</strong> (MIT), and Poly Haven oak wood &amp; studio HDRI textures (CC0).</p>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
+  </main>
+  <div id="keys" class="keys"><div id="keyboard" class="keyboard"></div><button id="shakeKey" class="btn">Hold to shake</button></div>
 </div>
-
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
 <script type="module" src="./main.js"></script>
 </body>

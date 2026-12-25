@@ -614,7 +614,17 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
     auto addF = [&](const char* id, const char* name, float minV, float maxV, float step, float defV, float skew = 1.0f, const char* unit = "")
     {
         NR range(minV, maxV, step, skew);
-        params.push_back(std::make_unique<APF>(juce::ParameterID{ id, 1 }, name, range, defV, unit));
+        // As many decimals as the steps have, and never "-0.0"
+        const int places = step >= 1.0f ? 0 : step >= 0.1f ? 1 : 2;
+        auto write = [places](float value, int length)
+        {
+            auto text = places == 0 ? juce::String(juce::roundToInt(value)) : juce::String(value, places);
+            if (!text.containsAnyOf("123456789"))
+                text = text.trimCharactersAtStart("-");
+            return length > 0 ? text.substring(0, length) : text;
+        };
+        params.push_back(std::make_unique<APF>(juce::ParameterID{ id, 1 }, name, range, defV,
+                                               juce::AudioParameterFloatAttributes().withLabel(unit).withStringFromValueFunction(write)));
     };
     auto addC = [&](const char* id, const char* name, const juce::StringArray& choices, int defIdx)
     {
@@ -730,7 +740,19 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
     addF(ParamIDs::ringGap, "Time Between Bells", 60.0f, 800.0f, 1.0f, 220.0f, 0.6f, "ms");
     addB(ParamIDs::ringSync, "Ringing Tempo Sync", false);
     addC(ParamIDs::ringDiv, "Ringing Division", { "1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32" }, 3);
-    addI(ParamIDs::ringTenor, "Tenor Note", 36, 84, 60);
+    params.push_back(std::make_unique<API>(juce::ParameterID{ ParamIDs::ringTenor, 1 }, "Tenor Note", 36, 84, 60,
+        juce::AudioParameterIntAttributes()
+            .withStringFromValueFunction([](int note, int) { return juce::MidiMessage::getMidiNoteName(note, true, true, 4); })
+            .withValueFromStringFunction([](const juce::String& text)
+            {
+                // "C4", "F#3", "Bb2" or the number of the note
+                const auto t = text.trim().toLowerCase();
+                const int step = juce::String("c d ef g a b").indexOfChar(t[0]);
+                if (t.isEmpty() || step < 0 || t[0] == ' ')
+                    return t.getIntValue();
+                const int shift = t[1] == '#' ? 1 : t[1] == 'b' ? -1 : 0;
+                return (t.substring(shift != 0 ? 2 : 1).getIntValue() + 1) * 12 + step + shift;
+            })));
     addF(ParamIDs::ringStriking, "Uneven Striking", 0.0f, 100.0f, 0.1f, 15.0f, 1.0f, "%");
 
     return { params.begin(), params.end() };

@@ -17,6 +17,15 @@ public:
     static constexpr int kNumShimmerModes = 3;
     static constexpr int kDopplerDelaySize = 512;
 
+    /** The bells of the Forge ("Material Geometry"): how high and how loud each partial is */
+    struct MaterialSpec
+    {
+        std::array<float, kNumPartials> ratios;
+        std::array<float, kNumPartials> baseAmps;
+    };
+    static constexpr int kNumMaterials = 10;
+    static const MaterialSpec& getMaterialSpec(int index) noexcept;
+
     void prepare(double newSampleRate) noexcept;
     void reset() noexcept;
 

@@ -21,6 +21,8 @@ namespace
         return "application/octet-stream";
     }
 
+    const juce::StringArray pageNames { "stage", "forge", "tower", "about" };
+
 #if JUCE_WINDOWS
     juce::File getWebViewUserDataDirectory()
     {
@@ -37,9 +39,11 @@ BellRoomAudioProcessorEditor::BellRoomAudioProcessorEditor(BellRoomAudioProcesso
     : AudioProcessorEditor(&owner),
       processorRef(owner)
 {
+    // Setting the limits already calls resized(), which would forget the saved size
+    const int width = processorRef.windowState.width.load(), height = processorRef.windowState.height.load();
     setResizable(true, true);
-    setResizeLimits(960, 640, 1800, 1120);
-    setSize(1220, 780);
+    setResizeLimits(1040, 665, 2440, 1560);
+    setSize(juce::jlimit(1040, 2440, width), juce::jlimit(665, 1560, height));
 
     auto options = juce::WebBrowserComponent::Options{}
 #if JUCE_WINDOWS
@@ -48,7 +52,7 @@ BellRoomAudioProcessorEditor::BellRoomAudioProcessorEditor(BellRoomAudioProcesso
             juce::WebBrowserComponent::Options::WinWebView2{}
                 .withUserDataFolder(getWebViewUserDataDirectory())
                 .withStatusBarDisabled()
-                .withBackgroundColour(juce::Colour(0xff171e19)))
+                .withBackgroundColour(juce::Colour(0xff101513)))
 #elif JUCE_MAC
         .withBackend(juce::WebBrowserComponent::Options::Backend::defaultBackend)
         .withAppleWkWebViewOptions(
@@ -76,7 +80,8 @@ BellRoomAudioProcessorEditor::BellRoomAudioProcessorEditor(BellRoomAudioProcesso
                     const EditHistory::Scope step(processorRef.getHistory());
                     processorRef.getHistory().touch(id);
                     param->setValueNotifyingHost(norm);
-                    lastSentParamValues[id.toStdString()] = plainVal;
+                    // The page already shows this value: only what others change is sent to it
+                    lastSentValues[static_cast<size_t>(param->getParameterIndex())] = param->getValue();
                 }
             }
             completion({});
@@ -159,12 +164,8 @@ BellRoomAudioProcessorEditor::BellRoomAudioProcessorEditor(BellRoomAudioProcesso
     webView->setBounds(getLocalBounds());
     webView->goToURL(juce::WebBrowserComponent::getResourceProviderRoot());
 
-    // Initialize param cache
     for (auto* p : processorRef.getParameters())
-    {
-        if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*>(p))
-            lastSentParamValues[ranged->paramID.toStdString()] = ranged->convertFrom0to1(ranged->getValue());
-    }
+        lastSentValues.push_back(p->getValue());
     lastSentProgram = processorRef.getCurrentProgram();
 
     startTimerHz(60);
@@ -178,13 +179,16 @@ BellRoomAudioProcessorEditor::~BellRoomAudioProcessorEditor()
 
 void BellRoomAudioProcessorEditor::paint(juce::Graphics& g)
 {
-    g.fillAll(juce::Colour(0xff171e19));
+    g.fillAll(juce::Colour(0xff101513));
 }
 
 void BellRoomAudioProcessorEditor::resized()
 {
-    if (webView != nullptr)
-        webView->setBounds(getLocalBounds());
+    if (webView == nullptr)
+        return;
+    webView->setBounds(getLocalBounds());
+    processorRef.windowState.width = getWidth();
+    processorRef.windowState.height = getHeight();
 }
 
 std::optional<juce::WebBrowserComponent::Resource> BellRoomAudioProcessorEditor::serveEmbeddedResource(const juce::String& urlPath)
@@ -282,7 +286,9 @@ void BellRoomAudioProcessorEditor::handleCommand(const juce::Array<juce::var>& a
     };
     const juce::String soundTypes("*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
 
-    if (name == "undo")
+    if (name == "page")
+        processorRef.windowState.page = std::max(0, pageNames.indexOf(value.toString()));
+    else if (name == "undo")
         processorRef.getHistory().undo();
     else if (name == "redo")
         processorRef.getHistory().redo();
@@ -378,49 +384,89 @@ juce::var BellRoomAudioProcessorEditor::handleGetInitialState(const juce::Array<
         presetList.add(juce::var(pObj));
     }
     root->setProperty("presets", presetList);
+    root->setProperty("version", BELL_ROOM_VERSION);
+    root->setProperty("page", pageNames[processorRef.windowState.page.load()]);
+
+    // What the page needs to draw the sound as the engine makes it
+    auto* ranges = new juce::DynamicObject();
+    for (auto* p : processorRef.getParameters())
+    {
+        if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*>(p))
+        {
+            const auto& range = ranged->getNormalisableRange();
+            ranges->setProperty(ranged->paramID, juce::Array<juce::var> { range.start, range.end, range.interval, ranged->convertFrom0to1(ranged->getDefaultValue()), range.skew });
+        }
+    }
+    root->setProperty("ranges", juce::var(ranges));
+
+    auto bell = [](const auto& ratios, const auto& amps, bool hasTierce)
+    {
+        juce::Array<juce::var> r, a;
+        for (size_t k = 0; k < 8; ++k)
+        {
+            r.add(ratios[k]);
+            a.add(amps[k]);
+        }
+        auto* o = new juce::DynamicObject();
+        o->setProperty("ratios", r);
+        o->setProperty("amps", a);
+        o->setProperty("tierce", hasTierce);
+        return juce::var(o);
+    };
+    juce::Array<juce::var> materials, bellSets;
+    for (int i = 0; i < ModalBellVoice::kNumMaterials; ++i)
+        materials.add(bell(ModalBellVoice::getMaterialSpec(i).ratios, ModalBellVoice::getMaterialSpec(i).baseAmps, true));
+    for (int i = 1; i <= kNumBellSets; ++i)
+        bellSets.add(bell(getBellSet(i).ratios, getBellSet(i).amps, getBellSet(i).hasTierce));
+    root->setProperty("materials", materials);
+    root->setProperty("bellSets", bellSets);
 
     return juce::var(root);
 }
 
 void BellRoomAudioProcessorEditor::timerCallback()
 {
-    if (webView == nullptr)
+    if (webView == nullptr || !isShowing())
         return;
 
-    // 1) Push real-time DSP telemetry (bells + expression + meters)
-    const auto& tel = processorRef.getSynth().telemetry;
-    auto* dspObj = new juce::DynamicObject();
-
-    juce::Array<juce::var> bellsArr;
-    for (int i = 0; i < 16; ++i)
-    {
-        const auto& tb = tel.bells[static_cast<size_t>(i)];
-        auto* b = new juce::DynamicObject();
-        b->setProperty("strikes", static_cast<int>(tb.strikeCounter.load(std::memory_order_relaxed)));
-        b->setProperty("held", tb.held.load(std::memory_order_relaxed) != 0);
-        b->setProperty("vel", static_cast<double>(tb.lastVelocity.load(std::memory_order_relaxed)));
-        b->setProperty("energy", static_cast<double>(tb.shakeEnergy.load(std::memory_order_relaxed)));
-        b->setProperty("midi", tb.lastMidiNote.load(std::memory_order_relaxed));
-        bellsArr.add(juce::var(b));
-    }
-    dspObj->setProperty("bells", bellsArr);
-    dspObj->setProperty("modWheel", static_cast<double>(tel.modWheel.load(std::memory_order_relaxed)));
-    dspObj->setProperty("polyAT", static_cast<double>(tel.maxPolyAT.load(std::memory_order_relaxed)));
-    dspObj->setProperty("voices", tel.activeVoices.load(std::memory_order_relaxed));
-    dspObj->setProperty("peakL", static_cast<double>(tel.peakL.load(std::memory_order_relaxed)));
-    dspObj->setProperty("peakR", static_cast<double>(tel.peakR.load(std::memory_order_relaxed)));
-
-    dspObj->setProperty("canUndo", processorRef.getHistory().canUndo());
-    dspObj->setProperty("canRedo", processorRef.getHistory().canRedo());
-    dspObj->setProperty("showsB", processorRef.getABCompare().isB());
-    dspObj->setProperty("technique", tel.technique.load(std::memory_order_relaxed));
-    dspObj->setProperty("ringRow", tel.ringingRowNumber.load(std::memory_order_relaxed));
+    // 1) What sounds at the moment. Nothing is sent while nothing changes
+    auto& tel = processorRef.getSynth().telemetry;
+    auto rounded = [](float value) { return std::round(static_cast<double>(value) * 1000.0) / 1000.0; };
+    auto* live = new juce::DynamicObject();
+    const juce::var liveVar(live);
+    juce::Array<juce::var> bells;
+    for (const auto& bell : tel.bells)
+        bells.add(juce::Array<juce::var> { static_cast<int>(bell.strikeCounter.load(std::memory_order_relaxed)), static_cast<int>(bell.held.load(std::memory_order_relaxed)),
+                                           rounded(bell.lastVelocity.load(std::memory_order_relaxed)), rounded(bell.shakeEnergy.load(std::memory_order_relaxed)),
+                                           bell.lastMidiNote.load(std::memory_order_relaxed) });
+    live->setProperty("bells", bells);
+    live->setProperty("modWheel", rounded(tel.modWheel.load(std::memory_order_relaxed)));
+    live->setProperty("polyAT", rounded(tel.maxPolyAT.load(std::memory_order_relaxed)));
+    live->setProperty("voices", tel.activeVoices.load(std::memory_order_relaxed));
+    live->setProperty("peakL", rounded(tel.peakL.exchange(0.0f, std::memory_order_relaxed)));
+    live->setProperty("peakR", rounded(tel.peakR.exchange(0.0f, std::memory_order_relaxed)));
+    live->setProperty("bpm", rounded(tel.bpm.load(std::memory_order_relaxed)));
+    live->setProperty("canUndo", processorRef.getHistory().canUndo());
+    live->setProperty("canRedo", processorRef.getHistory().canRedo());
+    live->setProperty("showsB", processorRef.getABCompare().isB());
+    live->setProperty("technique", tel.technique.load(std::memory_order_relaxed));
+    live->setProperty("ringRow", tel.ringingRowNumber.load(std::memory_order_relaxed));
     juce::String row;
     for (auto packed = tel.ringingRow.load(std::memory_order_relaxed); packed != 0; packed >>= 4)
         row << juce::String("?1234567890ET").substring(static_cast<int>(packed & 15), static_cast<int>(packed & 15) + 1);
-    dspObj->setProperty("ringBells", row);
+    live->setProperty("ringBells", row);
 
-    webView->emitEventIfBrowserIsVisible("dspState", juce::var(dspObj));
+    // A few more after the last change, so that the meters can fall and what was lit can go out
+    if (const auto text = juce::JSON::toString(liveVar, true); text != lastLive)
+    {
+        lastLive = text;
+        repeats = 60;
+    }
+    if (repeats > 0)
+    {
+        --repeats;
+        webView->emitEventIfBrowserIsVisible("dspState", liveVar);
+    }
 
     if (const int count = processorRef.getChangeCount(); count != lastChangeCount)
     {
@@ -428,36 +474,27 @@ void BellRoomAudioProcessorEditor::timerCallback()
         webView->emitEventIfBrowserIsVisible("extras", buildExtrasVar());
     }
 
-    // 2) Detect host-automated parameter or program changes
-    auto* changedObj = new juce::DynamicObject();
-    bool anyChanged = false;
-
-    for (auto* p : processorRef.getParameters())
+    // 2) What the host, a preset or an undo has changed
+    auto* changed = new juce::DynamicObject();
+    const juce::var changedVar(changed);
+    const auto& parameters = processorRef.getParameters();
+    for (int i = 0; i < parameters.size(); ++i)
     {
-        if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*>(p))
-        {
-            const float cur = ranged->convertFrom0to1(ranged->getValue());
-            const std::string key = ranged->paramID.toStdString();
-            auto it = lastSentParamValues.find(key);
-            if (it == lastSentParamValues.end() || std::abs(it->second - cur) > 1e-4f)
-            {
-                lastSentParamValues[key] = cur;
-                changedObj->setProperty(ranged->paramID, static_cast<double>(cur));
-                anyChanged = true;
-            }
-        }
+        const float value = parameters[i]->getValue();
+        auto& sent = lastSentValues[static_cast<size_t>(i)];
+        if (juce::exactlyEqual(value, sent))
+            continue;
+        sent = value;
+        if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*>(parameters[i]))
+            changed->setProperty(ranged->paramID, static_cast<double>(ranged->convertFrom0to1(value)));
     }
-
-    const int curProg = processorRef.getCurrentProgram();
-    if (curProg != lastSentProgram)
+    if (const int program = processorRef.getCurrentProgram(); program != lastSentProgram)
     {
-        lastSentProgram = curProg;
-        changedObj->setProperty("_currentPreset", curProg);
-        anyChanged = true;
+        lastSentProgram = program;
+        changed->setProperty("_currentPreset", program);
     }
-
-    if (anyChanged)
-        webView->emitEventIfBrowserIsVisible("paramsSync", juce::var(changedObj));
+    if (!changed->getProperties().isEmpty())
+        webView->emitEventIfBrowserIsVisible("paramsSync", changedVar);
 }
 
 } // namespace BellRoom

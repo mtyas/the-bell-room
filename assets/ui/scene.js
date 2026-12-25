@@ -16,10 +16,11 @@ const MATERIAL_STYLES = {
 };
 
 export class BellScene {
-  constructor(stage, buttons, colors, onStatus = () => {}) {
+  constructor(stage, buttons, onStatus = () => {}) {
     this.stage = stage;
     this.buttons = buttons;
-    this.colors = colors;
+    // Quiet, so that the brass stays the brightest thing on the table
+    this.colors = Array.from({ length: 16 }, (_, i) => ['#7d5a4a', '#84704a', '#5f6e52', '#4f6a68', '#566379', '#6b5c74', '#7a5a62', '#6d6757'][i % 8]);
     this.onStatus = onStatus;
     this.bells = [];
     this.hands = [];
@@ -27,7 +28,7 @@ export class BellScene {
     this.dirty = 120;
     this.frame = 0;
     this.last = 0;
-    this.bellCount = 8;
+    this.bellCount = 0;
     this.view = { yaw: 0, tilt: 0.71, zoom: 1 };
     this.lighting = 0;
     this.targetLighting = 0;
@@ -370,9 +371,10 @@ export class BellScene {
     this.wake();
   }
 
+  /** Shows the first 8, 12 or 16 bells and puts them in rows of four */
   setBellCount(count) {
     const validCount = count === 16 ? 16 : count === 12 ? 12 : 8;
-    if (this.bellCount === validCount && this.bells.length) return;
+    if (this.bellCount === validCount) return;
     this.bellCount = validCount;
     const rows = Math.ceil(validCount / 4);
     const spacing = rows === 2 ? 2.63 : rows === 3 ? 1.85 : 1.53;

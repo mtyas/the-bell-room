@@ -120,8 +120,11 @@ void BellRoomAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
         peakL = std::max(peakL, std::abs(left[i]));
         peakR = std::max(peakR, std::abs(right[i]));
     }
-    synth.telemetry.peakL.store(peakL, std::memory_order_relaxed);
-    synth.telemetry.peakR.store(peakR, std::memory_order_relaxed);
+    // The window takes the highest peak since it last looked
+    auto raise = [](std::atomic<float>& shown, float peak) { if (peak > shown.load(std::memory_order_relaxed)) shown.store(peak, std::memory_order_relaxed); };
+    raise(synth.telemetry.peakL, peakL);
+    raise(synth.telemetry.peakR, peakR);
+    synth.telemetry.bpm.store(static_cast<float>(clock.bpm), std::memory_order_relaxed);
 }
 
 int BellRoomAudioProcessor::getNumPrograms()
@@ -382,6 +385,9 @@ void BellRoomAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
     auto settings = getSettings();
     settings.getDynamicObject()->removeProperty("sensorPort");
     state.setProperty("settings", juce::JSON::toString(settings, true), nullptr);
+    state.setProperty("windowWidth", windowState.width.load(), nullptr);
+    state.setProperty("windowHeight", windowState.height.load(), nullptr);
+    state.setProperty("windowPage", windowState.page.load(), nullptr);
     {
         const juce::ScopedLock lock(savedLock);
         state.removeChild(state.getChildWithName("UserAudio"), nullptr);
@@ -400,6 +406,10 @@ void BellRoomAudioProcessor::setStateInformation(const void* data, int sizeInByt
         auto tree = juce::ValueTree::fromXml(*xmlState);
         if (tree.hasProperty("currentProgram"))
             currentProgram.store(static_cast<int>(tree.getProperty("currentProgram")), std::memory_order_relaxed);
+
+        windowState.width = static_cast<int>(tree.getProperty("windowWidth", 1220));
+        windowState.height = static_cast<int>(tree.getProperty("windowHeight", 780));
+        windowState.page = static_cast<int>(tree.getProperty("windowPage", 0));
 
         const auto audio = tree.getChildWithName("UserAudio").createCopy();
         tree.removeChild(tree.getChildWithName("UserAudio"), nullptr);

@@ -1,4 +1,7 @@
 // The Tower page: bell sets, change ringing, the user's own sounds, tuning and settings.
+import { noteName } from './params.js';
+import { rem } from './controls.js';
+
 const $ = id => document.getElementById(id);
 
 // In the order of the "ring_method" parameter
@@ -7,12 +10,9 @@ const methods = ['Off', 'Rounds on 6', 'Rounds on 8', 'Plain Hunt on 6', 'Plain 
   'Grandsire Caters', 'Stedman Doubles', 'Stedman Triples', 'Kent Treble Bob Minor', 'Kent Treble Bob Major',
   'Cambridge Surprise Minor', 'Cambridge Surprise Major', 'London Surprise Minor', 'Yorkshire Surprise Major', 'Bristol Surprise Major'];
 
-export function setUpTower({ state, invokeNative, setParam, applyAllParams, noteName, setLowPower }) {
-  let extras = null;
-  let course = [];
-  let courseMethod = -1;
-  let liveRow = 0;
-  let ringing = false;
+export function setUpTower({ state, invokeNative, controls, showBells, idle, applyAll, setLowPower }) {
+  let extras = { settings: {}, scales: [], userBells: [], addresses: [] };
+  let course = [], courseMethod = -1, liveRow = 0, ringing = false;
 
   const command = async (...args) => {
     const answer = await invokeNative('command', ...args);
@@ -20,23 +20,20 @@ export function setUpTower({ state, invokeNative, setParam, applyAllParams, note
     return answer;
   };
 
-  const set = (id, value) => {
-    invokeNative('beginGesture', id);
-    setParam(id, value, true);
-    invokeNative('endGesture', id);
-  };
+  methods.forEach((name, i) => $('ringMethod').add(new Option(name, String(i))));
 
-  methods.forEach((name, i) => $('ringMethodSelect').add(new Option(name, String(i))));
-
-  document.querySelectorAll('#bellSetPills .pill').forEach(pill => {
-    pill.onclick = async () => {
-      setParam('bell_set', parseInt(pill.dataset.val, 10), false);
-      await command('bellSet', parseInt(pill.dataset.val, 10)); // the page hears about the other changes by itself
+  // A set of bells changes many controls at once, so the plugin does it. The new values come back by themselves
+  const sets = [...$('bellSet').querySelectorAll('button')];
+  $('bellSet').setAttribute('role', 'radiogroup');
+  sets.forEach(button => {
+    button.setAttribute('role', 'radio');
+    button.onclick = () => {
+      const index = Number(button.dataset.val);
+      applyAll({ bell_set: index });
+      command('bellSet', index);
     };
+    if (button.title) { const text = button.title; button.removeAttribute('title'); controls.addTip(button, () => ({ title: button.textContent, text })); }
   });
-
-  const toggles = { techniqueKeysToggle: 'technique_keys', ringSyncToggle: 'ring_sync' };
-  for (const [button, id] of Object.entries(toggles)) $(button).onclick = () => set(id, (state.params[id] ?? 0) >= 0.5 ? 0 : 1);
 
   // ---- The method written out, with the lines that ringers learn
   async function loadCourse(method) {
@@ -52,86 +49,96 @@ export function setUpTower({ state, invokeNative, setParam, applyAllParams, note
   function preview(method) {
     if (method < 1) return [];
     const row = [...'12345678'];
-    return Array.from({ length: 16 }, (_, n) => {
+    return Array.from({ length: 112 }, (_, n) => {
       for (let i = n % 2; i + 1 < row.length; i += 2) [row[i], row[i + 1]] = [row[i + 1], row[i]];
       return row.join('');
     });
   }
 
+  const canvas = $('courseCanvas');
   function draw() {
-    const canvas = $('courseCanvas');
-    const box = canvas.parentElement;
-    const w = box.clientWidth, h = box.clientHeight;
+    const w = canvas.clientWidth, h = canvas.clientHeight;
     if (!w || !h) return;
-    const ratio = window.devicePixelRatio || 1;
-    if (canvas.width !== Math.round(w * ratio) || canvas.height !== Math.round(h * ratio)) {
-      canvas.width = Math.round(w * ratio);
-      canvas.height = Math.round(h * ratio);
-    }
+    const ratio = window.devicePixelRatio || 1, W = Math.round(w * ratio), H = Math.round(h * ratio), u = rem();
+    if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
     const g = canvas.getContext('2d');
     g.setTransform(ratio, 0, 0, ratio, 0, 0);
     g.clearRect(0, 0, w, h);
     g.textAlign = 'center';
     if (!course.length) {
-      g.fillStyle = '#7b6f55';
-      g.font = 'italic 13px Georgia, serif';
-      g.fillText('Choose a method to see it written out', w / 2, h / 2);
+      g.fillStyle = '#8b978e';
+      g.font = `italic ${1.5 * u}px Georgia, serif`;
+      g.fillText('Choose a method and the bells ring it by themselves,', w / 2, h / 2 - 1.1 * u);
+      g.fillText('written out here row by row.', w / 2, h / 2 + 1.1 * u);
       return;
     }
 
-    const bells = course[0].length;
-    const rounds = '1234567890ET'.slice(0, bells);
-    const rows = [rounds, ...course];
-    const line = 12, step = 9.5;
-    const perColumn = Math.max(4, Math.floor((h - 14) / line));
-    const columnWidth = bells * step + 20;
-    const columns = Math.max(1, Math.floor((w - 8) / columnWidth));
-    const page = perColumn * columns;
-    // Neighbouring pages share a row, so that no line breaks off
-    const first = Math.floor(liveRow / page) * page;
-    g.font = '10px ui-monospace, monospace';
+    const bells = course[0].length, rows = ['1234567890ET'.slice(0, bells), ...course];
+    const line = 1.55 * u, step = 1.2 * u, columnWidth = bells * step + 2.6 * u;
+    const perColumn = Math.max(4, Math.floor((h - 1.6 * u) / line)), columns = Math.max(1, Math.floor((w - 1.4 * u) / columnWidth));
+    const page = perColumn * columns, first = Math.floor(liveRow / page) * page;
+    const shownColumns = Math.min(columns, Math.ceil((rows.length - first) / perColumn));
+    const margin = (w - shownColumns * columnWidth + 1.4 * u) / 2 + step / 2;
+    g.font = `${1.15 * u}px ui-monospace, Menlo, Consolas, monospace`;
+    g.lineJoin = 'round';
 
-    for (let c = 0; c < columns; c++) {
-      const x0 = 14 + c * columnWidth, from = first + c * perColumn;
-      const shown = rows.slice(from, from + perColumn + 1);
-      const place = (bell, r) => [x0 + shown[r].indexOf(bell) * step, 14 + r * line];
+    for (let c = 0; c < shownColumns; c++) {
+      const x0 = margin + c * columnWidth, from = first + c * perColumn;
+      const shown = rows.slice(from, from + perColumn + 1); // columns share a row, so that no line breaks off
+      const y = r => 1.7 * u + r * line;
       for (let r = 0; r < Math.min(perColumn, shown.length); r++) {
-        if (ringing && from + r === liveRow) {
-          g.fillStyle = 'rgba(214, 160, 50, 0.42)';
-          g.fillRect(x0 - 7, 4 + r * line, bells * step + 5, line);
+        const now = ringing && from + r === liveRow;
+        if (now) {
+          g.fillStyle = 'rgba(211, 176, 106, 0.28)';
+          g.beginPath();
+          g.roundRect(x0 - step * 0.75, y(r) - line * 0.76, (bells + 0.5) * step, line, 0.3 * u);
+          g.fill();
         }
-        g.fillStyle = '#3d382c';
-        [...shown[r]].forEach((bell, i) => { if (bell !== '1' && bell !== '2') g.fillText(bell, x0 + i * step, 17 + r * line); });
+        g.fillStyle = now ? '#ece5d6' : '#8b978e';
+        [...shown[r]].forEach((bell, i) => { if (bell !== '1' && bell !== '2') g.fillText(bell, x0 + i * step, y(r)); });
       }
-      for (const [bell, colour] of [['1', '#c0392b'], ['2', '#2457a6']]) {
+      for (const [bell, colour, width] of [['1', '#c4705f', 0.14], ['2', '#7fa6c4', 0.2]]) {
         g.strokeStyle = colour;
-        g.lineWidth = bell === '1' ? 1.2 : 1.9;
+        g.lineWidth = width * u;
         g.beginPath();
-        for (let r = 0; r < shown.length; r++) {
-          const [x, y] = place(bell, r);
-          r ? g.lineTo(x, y) : g.moveTo(x, y);
-        }
+        shown.forEach((row, r) => g[r ? 'lineTo' : 'moveTo'](x0 + row.indexOf(bell) * step, y(r) - 0.38 * u));
         g.stroke();
       }
     }
   }
-  new ResizeObserver(draw).observe($('courseCanvas').parentElement);
+  new ResizeObserver(draw).observe(canvas);
+  controls.addTip(canvas, () => ({ title: '', text: course.length ? 'The method on paper: the red line is the treble, the blue one bell 2.' : '' }));
 
   // ---- The user's own sounds
-  const sounds = { loadBellsBtn: 'loadBells', clearBellsBtn: 'clearBells', clearSpaceBtn: 'clearSpace', loadTuningBtn: 'loadTuning' };
-  for (const [button, name] of Object.entries(sounds)) $(button).onclick = () => command(name);
+  for (const [button, name] of Object.entries({ loadBellsBtn: 'loadBells', clearBellsBtn: 'clearBells', loadTuningBtn: 'loadTuning' })) $(button).onclick = () => command(name);
   $('loadSpaceBtn').onclick = async () => {
+    if (extras.userSpace) return command('clearSpace');
     const answer = await command('loadSpace');
-    if (answer === '' && extras?.userSpace) set('space', 5);
+    if (answer === '') loadedSpace = true;
+    chooseSpace();
   };
+  // The name of the new space and the answer to the click can come in either order
+  let loadedSpace = false;
+  function chooseSpace() {
+    if (!loadedSpace || !extras.userSpace) return;
+    loadedSpace = false;
+    controls.change('space', 5);
+  }
 
-  function showBells(bells) {
+  function showOwnBells(bells) {
+    $('clearBellsBtn').disabled = !bells.length;
+    if (!bells.length) {
+      const p = document.createElement('p');
+      p.textContent = 'Load recordings of your own bells and they take the place of the built-in ones. Names like “Bell C5 soft” and “Bell C5 hard” tell the note and the force.';
+      $('userBellList').replaceChildren(p);
+      return;
+    }
     $('userBellList').replaceChildren(...bells.map((bell, i) => {
       const item = document.createElement('div');
       item.className = 'user-bell';
       const name = document.createElement('span');
       name.textContent = bell.name || `Bell ${i + 1}`;
-      name.title = `${name.textContent}${bell.layers > 1 ? ' (soft and hard)' : ''}`;
+      controls.addTip(name, () => ({ title: name.textContent, text: bell.layers > 1 ? 'A soft and a hard take.' : 'One take.' }));
       const note = document.createElement('b');
       note.textContent = noteName(Math.round(bell.root));
       const move = (text, by) => {
@@ -148,82 +155,82 @@ export function setUpTower({ state, invokeNative, setParam, applyAllParams, note
 
   // ---- Settings
   const settings = values => command('settings', values);
-  const flip = (button, key) => { $(button).onclick = () => settings({ [key]: !extras?.settings?.[key] }); };
+  const flip = (button, key) => { $(button).onclick = () => settings({ [key]: !extras.settings?.[key] }); };
   flip('mpeToggle', 'mpe');
   flip('lowPowerToggle', 'lowPower3D');
   flip('separateToggle', 'separateOutputs');
   $('mpeRange').onchange = () => settings({ mpeRange: Number($('mpeRange').value) });
   $('bendRange').onchange = () => settings({ bendRange: Number($('bendRange').value) });
   $('scaleSelect').onchange = () => command('tuning', $('scaleSelect').value);
-  $('mtsToggle').onclick = () => command('followMts', !extras?.followsMts);
+  $('mtsToggle').onclick = () => command('followMts', !extras.followsMts);
   const port = () => Math.min(65535, Math.max(1024, Math.round(Number($('phonePort').value) || 9000)));
-  $('phoneToggle').onclick = () => settings({ sensorPort: extras?.settings?.sensorPort ? 0 : port() });
-  $('phonePort').onchange = () => { if (extras?.settings?.sensorPort) settings({ sensorPort: port() }); };
+  $('phoneToggle').onclick = () => settings({ sensorPort: extras.settings?.sensorPort ? 0 : port() });
+  $('phonePort').onchange = () => { if (extras.settings?.sensorPort) settings({ sensorPort: port() }); };
 
   function setExtras(next) {
     extras = next || { settings: {}, scales: ['Just (5-limit)', 'Pythagorean'], userBells: [], addresses: [] };
-    const s = extras.settings || {};
-    const scale = $('scaleSelect');
+    const s = extras.settings || {}, current = extras.tuningName || 'Standard';
     const names = ['Standard', ...(extras.scales || [])];
-    const current = extras.tuningName || 'Standard';
     if (!names.includes(current)) names.push(current);
-    scale.replaceChildren(...names.map(n => new Option(n, n)));
-    scale.value = current;
-    $('mtsToggle').classList.toggle('active', !!extras.followsMts);
-    $('mtsToggle').textContent = extras.mtsConnected ? 'MTS-ESP ●' : 'MTS-ESP';
-    $('mpeToggle').classList.toggle('active', !!s.mpe);
-    $('lowPowerToggle').classList.toggle('active', !!s.lowPower3D);
-    $('separateToggle').classList.toggle('active', !!s.separateOutputs);
+    $('scaleSelect').replaceChildren(...names.map(n => new Option(n === 'Standard' ? 'Standard (Bell Forge)' : n, n)));
+    $('scaleSelect').value = current;
+    const on = (id, value) => { $(id).classList.toggle('active', !!value); $(id).setAttribute('aria-pressed', String(!!value)); };
+    on('mtsToggle', extras.followsMts);
+    $('mtsToggle').textContent = extras.mtsConnected ? 'MTS-ESP: connected' : 'MTS-ESP';
+    on('mpeToggle', s.mpe);
+    on('lowPowerToggle', s.lowPower3D);
+    on('separateToggle', s.separateOutputs);
+    on('phoneToggle', s.sensorPort);
+    $('mpeRange').parentElement.classList.toggle('dim', !s.mpe);
     if (s.mpeRange) $('mpeRange').value = s.mpeRange;
     if (s.bendRange !== undefined) $('bendRange').value = s.bendRange;
-    $('phoneToggle').classList.toggle('active', !!s.sensorPort);
     if (s.sensorPort) $('phonePort').value = s.sensorPort;
-    $('phoneHint').textContent = s.sensorPort
-      ? `Send OSC to ${(extras.addresses || [])[0] || 'this computer'}, port ${s.sensorPort}`
-      : 'Shake with a phone app that sends its motion sensor over OSC';
+    $('phoneHint').textContent = s.sensorPort ? `Send OSC to ${(extras.addresses || [])[0] || 'this computer'}` : 'A phone app sends its motion sensor over OSC';
     $('spaceName').textContent = extras.userSpace || '';
-    showBells(extras.userBells || []);
+    $('loadSpaceBtn').textContent = extras.userSpace ? 'Remove' : 'Load…';
+    showOwnBells(extras.userBells || []);
     setLowPower(!!s.lowPower3D);
+    chooseSpace();
   }
+  controls.addTip($('loadSpaceBtn'), () => ({ title: '', text: extras.userSpace ? `Takes “${extras.userSpace}” out of the project.` : 'Loads a recording of a space (an impulse response).' }));
 
   let shownTechnique = -1;
   function showTechnique(index) {
     if (index === shownTechnique) return;
     shownTechnique = index;
-    document.querySelectorAll('#techniquePills .pill').forEach(p => {
-      const on = parseInt(p.dataset.val, 10) === index;
-      p.classList.toggle('active', on);
-      if (on) $('techniqueHint').textContent = `${p.textContent}: ${p.title.charAt(0).toLowerCase()}${p.title.slice(1)}.`;
-    });
+    controls.showChoice('technique', index);
+    const button = $('technique').querySelector(`[data-val="${index}"]`);
+    if (button) $('techniqueHint').textContent = `${button.dataset.help}.`;
   }
 
   return {
-    setExtras,
-    draw,
+    setExtras, draw,
+    tuningName: () => extras.tuningName || 'Standard',
+    hasOwnBells: () => (extras.userBells || []).length > 0,
+    hasOwnSpace: () => !!extras.userSpace,
 
     /** A parameter has a new value */
     sync(id, value) {
-      const selects = { ring_method: 'ringMethodSelect', ring_start: 'ringStartSelect', ring_div: 'ringDivSelect', space: 'spaceSelect' };
-      if (selects[id]) $(selects[id]).value = String(Math.round(value));
       if (id === 'ring_method') loadCourse(Math.round(value));
       if (id === 'technique') showTechnique(Math.round(value));
-      for (const [button, param] of Object.entries(toggles)) if (param === id) $(button).classList.toggle('active', value >= 0.5);
+      if (id === 'bell_set') sets.forEach(b => {
+        const on = Number(b.dataset.val) === Math.round(value);
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-checked', String(on));
+      });
     },
 
     /** Many times a second, from the plugin */
     live(data) {
-      const now = !!data.ringBells;
-      const row = data.ringRow || 0;
+      const now = !!data.ringBells, row = data.ringRow || 0;
       if (now !== ringing || row !== liveRow) {
         ringing = now;
         liveRow = row;
-        $('ringReadout').textContent = now ? `${data.ringBells}${row ? `  ·  row ${row} of ${course.length}` : '  ·  rounds'}` : 'Rings by itself, a different order every time';
-        if ($('pageTower').classList.contains('active')) draw();
+        $('ringReadout').textContent = now ? (row ? `${data.ringBells}  ·  row ${row} of ${course.length}` : `${data.ringBells}  ·  rounds`) : '';
+        draw();
       }
-      // The keyboard may have picked another technique than the control
-      if (data.technique !== undefined) {
-        showTechnique(data.technique);
-      }
+      // A key switch may have picked another technique than the control
+      if (data.technique !== undefined) showTechnique(data.technique);
     }
   };
 }

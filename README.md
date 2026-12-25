@@ -22,6 +22,7 @@
 - **Change Ringing**: 22 rounds, hunts and methods on 5 to 12 bells, rung with the host, while keys are held or at once, with the method written out as you listen.
 - **Your Own Sounds**: Load bell recordings and impulse responses; they are saved in the project.
 - **Tuning & Expression**: MPE, Scala files, MTS-ESP, OSC phone shaking, and separate outputs for each bell.
+- **Edit in the Pictures**: Drag the partials, the ring-down, the shaking, the swing, the filter and the room, and watch what a sounding bell does to them. Every knob has a real value you can type, fine steps with Shift and a double-click reset. The window can be resized, and its size and page are kept in the project.
 - **Clean Polyphonic Headroom**: Per-voice modal normalization, smooth polyphonic auto-headroom scaling, and a C¹-continuous master glue compressor & peak limiter keep even dense 8-note gong chords crystal clear.
 
 ---
