@@ -19,12 +19,25 @@ Welcome to **The Bell Room** by **Matthew Tyas (`mtyas`)**. This guide covers ev
 ## 1. Top Toolbar & Workspace Pages
 
 - **Page Tabs (`Stage` | `Bell Forge` | `Tower` | `About`)**: Switch between the 3D performance room, the deep bell synthesizer studio, the page for bell sets, techniques and change ringing, and the creator/credits page.
-- **Preset bar (`‹` / list / `›`)**: Step through 24 factory presets, grouped by kind.
+- **Preset bar**: Step through the presets with `‹` and `›`, or click the name to open the [browser](#the-preset-browser). The button with the arrow keeps the sound as a preset of your own.
 - **`Random bell`**: Forges a new bell. Undo brings the old one back.
 - **Undo / Redo (Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z)**: Steps back and forth through what you changed in the window: controls, presets, bell sets and Random bell. Your own samples, impulse responses and the tuning aren't part of it, and neither is what the host automates.
 - **Compare (`A B`)**: Two versions of the sound. Click to switch, right-click to copy the one you hear to the other. The undo steps start again after a switch.
 - **Panic (`□`)**: Immediately stops all ringing voices and clears the reverb tail.
 - **`Output`, meters and `Limiter`**: The final level, what leaves the plugin (from -48 dB to full level), and the switch that keeps the peaks below full level.
+
+### The preset browser
+
+![Preset browser](screenshots/presets.png)
+
+- **Left**: `All presets`, `Favourites`, `Last used`, `My presets`, and the categories, each with the number of presets in it.
+- **Search**: Looks through names, categories and descriptions.
+- **Click** a preset to hear it with the keyboard below; double-click closes the browser as well. The arrow keys go up and down the list, and so do `‹` and `›` at the top.
+- **The star** keeps a preset in your favourites, in every project.
+- **`Random preset`**: One of those in the list.
+- **Save**: Type a name, a category and a few words at the bottom. Right-click one of your presets (or click `⋯`) to rename it or move it to the bin. They are files in `Documents/mtyas/The Bell Room/Presets`; a folder in there is a category.
+
+A preset leaves the stage alone: the number of bells, the light, the most voices, the temperament and the key switches. Your own recordings belong to the project, not to a preset.
 
 The window can be resized: everything in it grows and shrinks together. Its size and the open page are saved in the project.
 
@@ -51,7 +64,17 @@ The gold arc round a knob is its setting. The green mark beside it shows where t
 - **Mouse / Touch Play**: Click and hold any bell on the table to lift it, then wobble left/right or in small circles to shake it continuously. Release to set the bell back down (applying **Hand Damp**). Hold Shift for a soft strike.
 - **Bells, light and view**: The buttons at the top left choose 8, 12 or 16 bells, `Day` or `Evening` light, and bring the first view of the room back.
 - **Camera**: Drag any empty area of the room (or right-drag anywhere) to orbit around the table; scroll to zoom.
+- **`Record`**: Writes down every stroke that sounds, from the bells you shake, the keys and the ringing. When you stop, **`Drag to a track`** takes it to your DAW as MIDI, **`Save…`** writes a MIDI file, and **`Clear`** forgets it.
+- **`MIDI out`**: Sends every stroke out of the plugin as it sounds, so that your DAW can record it on another track.
 - **MIDI Feedback**: Incoming MIDI notes, velocity bursts, Mod Wheel (`CC1`), and Polyphonic Aftertouch animate the 3D hands and bells in real time. The top right corner shows the mod wheel, the aftertouch and the number of voices.
+
+### From the stage to a MIDI track
+
+Every stroke of a shake becomes a note of its own, with its own force. If your DAW was playing while you recorded, the take begins at the bar in which the first stroke fell: drop it there and it is in time.
+
+A take starts with controller 3 at 127. It tells The Bell Room that every stroke is written out already, so the plugin adds no shaking of its own; the stage then shows `Playing a take`. This ends with controller 3 at 0 at the end of the take, or when playback stops. Delete the controller if you would like the notes to shake again.
+
+Takes that you drag are kept in `Documents/mtyas/The Bell Room/Takes`.
 
 ---
 
@@ -108,9 +131,9 @@ Play the keyboard below while you work: lower on a key is louder. **`Hold to sha
 - **`Warble`** and **`Warble Rate`**: The slow beating of a bell that isn't quite round.
 
 ### Strike and ring
-- **The picture**: How one strike rises and dies away. Drag the grips for the attack and the two decays.
-- **The clapper**: `Brass ball`, `Hard steel`, `Soft felt`, `Wood mallet`, `Glass bead` or `Bowed swell`.
-- **`Attack`** (`0.2–600 ms`), **`Impact`** (the knock of the clapper), **`Shimmer`** (a glitter tuned to the note), **`Sympathy`** (other partials ringing along).
+- **The picture**: How one strike rises and dies away. Drag the grips for the attack, the impact and the two decays. The pale curve is the knock of the clapper.
+- **The clapper**: `Brass ball` is round and warm, `Hard steel` a bright tick, `Soft felt` a thud without an edge, `Wood mallet` a hollow tock, `Glass bead` thin and high with two little bounces, and `Bowed swell` has no strike at all.
+- **`Attack`** (`0.2–600 ms`), **`Impact`** (from a soft touch to a hard edge at the front of the note), **`Shimmer`** (a glitter tuned to the note), **`Sympathy`** (other partials ringing along).
 - **`Rec. Decay`** and **`Bell Decay`**: How long the recordings and the bell model ring.
 
 ---
@@ -123,11 +146,12 @@ A bell that swings towards the microphones and away rises and falls a little in 
 - **`Pitch ↔ Level`** (`-100%..+100%`): Only the pitch, both together as in nature (`0%`), or only the level.
 
 ### Tone
-- **`Low` / `Band` / `High` / `Tilt`**: The filter. Drag its curve sideways for **`Cutoff`** and up for **`Resonance`**. The green curve shows where the last strike has moved it.
-- **`Velocity`**: How much harder strikes open the filter. **`Drive`**: Warm saturation. **`Width`**: The stereo image.
+- **`Low` / `Band` / `High`**: The filter. Drag its curve sideways for **`Cutoff`** and up for **`Resonance`**. The green curve shows where the last strike has moved it.
+- **`Tilt`**: A seesaw. Above zero the highs rise and the lows sink, below zero the other way round, up to 15 dB on each side. Drag the middle for the point it turns around, and either end for the **`Tilt`**.
+- **`Velocity`**: How much harder strikes open the filter, or tip the tilt. **`Drive`**: Warm saturation. **`Width`**: The stereo image.
 
 ### Room and microphones
-- **The picture**: The room from above. Drag the microphones anywhere, the corner of the room for its size, and the strip on the right for their height. The dashed lines are the first echoes.
+- **The picture**: The room from above. Drag the microphones anywhere, right up to the walls, the corner of the room for its size, and the strip on the right for their height. The dashed lines are the first echoes.
 - **Space**: The room model, one of four recorded spaces, or your own impulse response with **`Load…`** (**`Remove`** takes it out again).
 - **Microphones**: `XY`, `ORTF`, `Spaced pair`, `Mid-side` or `Binaural`. **Walls**: `Wood`, `Stone`, `Hall` or `Velvet`.
 - **`Room Mix`**, **`Size`**, **`Decay`**, **`Damping`**, **`Pre-delay`** and **`Oct. Shimmer`** (a tail that climbs in octaves).
@@ -136,6 +160,81 @@ A bell that swings towards the microphones and away rises and falls a little in 
 
 ## 6. Factory Presets
 
+The browser shows the 54 new presets first. The 24 of the first version come after them, in the category **Version 1**.
+
+### Handbells
+- **Bright Table**: A full octave on the table, struck with a lively brass clapper. Hard keys shake.
+- **Steel Clappers**: Every stroke starts with a hard, bright tick. Impact sets how much.
+- **Felt Choir**: Soft and round, with the other bells answering.
+- **Wrist Shakes on the Wheel**: Hold a chord and raise the mod wheel: every bell is shaken for as long as it is up.
+- **Martellato on Foam**: Struck on the padded table: a short note and a soft thud.
+- **Mart Lift**: Struck on the table and lifted at once, so the bell opens up after the thud.
+- **Echoes on the Table**: The ringing bell touches the table on every half beat of the song.
+- **Gyro Handbells**: Long notes that turn in the air.
+
+### Tower and ringing
+- **Sunday Rounds**: Hold one key and eight bells ring down the scale, with that key as the tenor.
+- **Plain Bob Minor**: Change ringing on six for as long as a key is held, heard from the ringing chamber.
+- **Cambridge from the Churchyard**: Cambridge Surprise Major from 14 metres away.
+- **Handbell Stedman**: Stedman Triples on handbells, close by.
+- **Hunting in Sixteenths**: Plain hunt on glasses in time with the song: an arpeggiator with 350 years behind it.
+- **Great Tenor**: One huge bell swinging slowly. Play it low.
+- **Fire Alarm Tower**: Struck faster and faster. A light key gives a single stroke.
+
+### Carillon and chimes
+- **Market Square**: A carillon heard across the square, with crisp clappers.
+- **Major-Third Carillon**: Bells cast with a major third, so that major chords sound clean.
+- **Practice Keyboard**: The small bells in the player's cabin: dry, woody and quick.
+- **Orchestral Chimes**: Tubular bells at the back of the stage, struck with a rawhide hammer.
+- **Midnight Clock**: A tall clock in a dark hallway. The tilt takes the highs down and lifts the lows.
+- **Doorbell**: Two friendly notes in the hall.
+
+### Glass and crystal
+- **Beads on Glasses**: Glass beads that hop on the rim: listen for the two little bounces after each stroke.
+- **Glass Harmonica**: Wet fingers on the rims of glasses. Slow notes.
+- **Ice Lantern**: Cold and thin, tilted towards the highs.
+- **Goblet under Pressure**: Press into a held key and the glass starts to tremble. For keyboards with aftertouch.
+- **Chandelier**: Hundreds of small drops touched by a draught. Hard keys set off more of them.
+- **Music Box in a Snow Globe**: A tiny steel comb with a halo above it.
+
+### Mallets
+- **Warm Celesta**: Felt hammers on steel plates.
+- **Wooden Glock**: A glockenspiel with wooden beaters: a clear "tock" at the front.
+- **Gamelan Pair**: Two instruments tuned a little apart, beating against each other.
+- **Muted Mallet Pulse**: Short, dark and dry. Good for patterns.
+- **Double-Tap Metal**: Every stroke bounces once, in time with the song.
+- **Vibes in the Next Room**: Soft mallets with a turning tremolo, heard through the wall.
+
+### Bowls and gongs
+- **Temple Bowl, Wood**: A singing bowl struck with the bare stick.
+- **Temple Bowl, Rubbed**: The stick runs round the rim and the bowl begins to sing.
+- **Deep Gong**: A heavy beater on a large gong. The pitch sinks as it opens.
+- **Water Gong**: Dipped in water while it rings, so that the pitch bends.
+- **Bowls in a Circle**: You sit in the middle: strike one and the others answer. For headphones.
+
+### Sleigh and percussion
+- **Sleigh Ride**: A strap of sleigh bells, shaken.
+- **Sleigh on the Beat**: Eighth notes in time with the song, for as long as the key asks for them.
+- **Alpine Herd**: Cows on the other side of the meadow.
+- **Studio Cowbell**: Dry, close and hit with a stick.
+- **Finger Cymbals**: A pair of small cymbals touched together.
+- **Anvil**: Steel on steel in a stone workshop.
+
+### Swells and air
+- **Bowed Bronze**: A bow drawn over the rim of a church bell.
+- **Shimmer Halo**: An octave above floats in the tail of the room.
+- **Tide of Bells**: Rolled bells that swell with the wheel or with pressure.
+- **Breath of a Cistern**: Very slow. Harder keys open it up.
+- **Slow Swing**: Bells swinging past at arm's length.
+
+### Film and shadows
+- **Bell in the Fog**: Seventeen metres away, with nothing left of the highs.
+- **Clockwork Dread**: A mechanism that ticks louder and louder.
+- **Haunted Minor**: An old bell, out of tune with itself.
+- **Falling Stars**: Each key scatters a handful of glass that speeds up and fades.
+- **Ship's Bell at Night**: Two strokes on deck, swaying with the waves.
+
+### Version 1
 1. **Classic Bell Room (Vel Shake)** — Signature handbell hybrid + Natural Wrist velocity shakes
 2. **Crystal Goblet (Poly AT)** — Pure crystal hybrid + per-note Poly Aftertouch tremolo
 3. **Cast Church Bronze (Mod Wheel)** — Deep bronze + Mod Wheel Pendulum Bounce
@@ -182,7 +281,7 @@ Pick a method and the bells ring it by themselves: rounds, plain hunting, Plain 
 - **Rings**: `With the host's playback`, `While keys are held` (the lowest key held is the tenor) or `At once`.
 - **`Sync`**: One bell for each division of the host's tempo. Without it, **`Bell Gap`** sets the time between bells.
 - **`Tenor`**: The note of the lowest bell. **`Uneven`**: how far the striking wanders, as it does with people on the ropes.
-- Loading a preset leaves the ringing settings alone. **Panic (`□`)** stands the bells.
+- Loading a preset leaves the ringing settings alone, unless the preset brings a method of its own. **Panic (`□`)** stands the bells.
 
 ### Your own recordings and spaces
 - **`Load recordings…`**: Up to 12 of your own bells (WAV, AIFF, FLAC, OGG, MP3; the first 12 seconds of each). They replace the built-in sample banks. A note in the file name sets the pitch (`Bell C#5`, `ding 60`, with C4 = 60); otherwise it is worked out from the sound. Two files named `… soft` and `… hard` become one bell that follows velocity. Use `−` and `+` to correct a note, and move the slider in the Bell Forge towards **Recordings** to hear them.

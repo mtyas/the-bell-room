@@ -599,12 +599,15 @@ namespace
     }
 }
 
+#include "StrikeTests.h"
+
 bool runFeatureTests(const juce::String& part)
 {
     const std::pair<const char*, void (*)()> parts[] {
         { "methods", testMethods }, { "ringing", testRinging }, { "techniques", testTechniques }, { "sets", testBellSets },
         { "sympathy", testSympathy }, { "spaces", testSpaces }, { "samples", testUserBells }, { "expression", testExpression },
-        { "outputs", testOutputs }, { "phone", testSensor }, { "projects", testOldProjects }, { "history", testHistory }
+        { "outputs", testOutputs }, { "phone", testSensor }, { "projects", testOldProjects }, { "history", testHistory },
+        { "strikes", testStrikesAndStrokes }
     };
     bool found = false;
     for (const auto& [name, run] : parts)

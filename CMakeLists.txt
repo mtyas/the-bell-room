@@ -93,7 +93,7 @@ juce_add_plugin(BellRoomPlugin
     PLUGIN_CODE Blrm
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
-    NEEDS_MIDI_OUTPUT FALSE
+    NEEDS_MIDI_OUTPUT TRUE
     IS_MIDI_EFFECT FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS TRUE
     COPY_PLUGIN_AFTER_BUILD FALSE
@@ -103,6 +103,11 @@ juce_add_plugin(BellRoomPlugin
 
 target_sources(BellRoomPlugin PRIVATE
     Source/Parameters.h
+    Source/Striker.h
+    Source/StrokeLog.h
+    Source/StrokeRecorder.h
+    Source/PresetLibrary.h
+    Source/NewPresets.h
     Source/Presets.h
     Source/SampleBank.h
     Source/SampleBank.cpp

@@ -24,6 +24,9 @@ private:
     juce::var buildParamSnapshotVar() const;
     /** What the page needs besides parameters: settings, tuning, the user's own sounds */
     juce::var buildExtrasVar() const;
+    juce::var buildPresetsVar() const;
+    /** Writes the recorded take to a file. Null if there is nothing in it */
+    juce::File writeTake() const;
     void handleCommand(const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion done);
     static std::optional<juce::WebBrowserComponent::Resource> serveEmbeddedResource(const juce::String& urlPath);
 
@@ -32,7 +35,7 @@ private:
     std::vector<float> lastSentValues; // 0 to 1, in the order of the parameters
     juce::String lastLive;
     int repeats = 0;
-    int lastSentProgram = -1;
+    juce::String lastSentPreset;
     int lastChangeCount = -1;
     std::unique_ptr<juce::FileChooser> fileChooser;
 

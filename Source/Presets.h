@@ -15,6 +15,7 @@ struct PresetEntry
     juce::String category;
     juce::String visualMaterial; // "brass", "crystal", "bronze", "tibetan_gold", "dark_iron", "sleigh_silver", "celestial"
     std::map<std::string, float> values; // plain values keyed by ParamID
+    juce::String note; // one or two sentences for the browser
 };
 
 /** What a set of bells changes besides its partials */
@@ -33,6 +34,15 @@ inline std::map<std::string, float> getBellSetValues(int index)
         values[id] = 100.0f;
     return values;
 }
+
+} // namespace BellRoom
+
+#include "NewPresets.h"
+
+namespace BellRoom
+{
+
+inline const char* const kFirstPresets = "Version 1"; // the category of the 24 presets that came with the first version
 
 inline const std::vector<PresetEntry>& getFactoryPresets()
 {
@@ -252,7 +262,7 @@ inline const std::vector<PresetEntry>& getFactoryPresets()
                 { ParamIDs::humLevel, 90.0f }, { ParamIDs::brightness, 40.0f }, { ParamIDs::warbleDepth, 48.0f },
                 { ParamIDs::warbleRate, 1.5f }, { ParamIDs::modalDecay, 8.8f }, { ParamIDs::hfDamp, 60.0f },
                 { ParamIDs::pitchDrop, -26.0f }, { ParamIDs::clapperType, 2.0f }, { ParamIDs::clapperLevel, 38.0f },
-                { ParamIDs::filterMode, 3.0f }, { ParamIDs::filterCutoff, 6800.0f }, { ParamIDs::saturation, 26.0f },
+                { ParamIDs::filterMode, 3.0f }, { ParamIDs::filterCutoff, 5986.0f }, { ParamIDs::filterTilt, 7.38f }, { ParamIDs::filterVel, 0.0f }, { ParamIDs::saturation, 26.0f },
                 { ParamIDs::reverbMix, 56.0f }, { ParamIDs::reverbSize, 88.0f }, { ParamIDs::reverbDecay, 6.5f },
                 { ParamIDs::reverbDamp, 58.0f }, { ParamIDs::reverbShimmer, 14.0f },
                 { ParamIDs::micDistance, 3.20f }, { ParamIDs::micConfig, 2.0f }, { ParamIDs::roomSurface, 1.0f }
@@ -352,6 +362,39 @@ inline const std::vector<PresetEntry>& getFactoryPresets()
         addSet("Town Carillon", "Bronze", "bronze", 3, { { ParamIDs::shakeSource, 0.0f }, { ParamIDs::space, 2.0f }, { ParamIDs::reverbMix, 28.0f } });
         addSet("Wine Glasses in a Cistern", "Crystal", "crystal", 5, { { ParamIDs::shakeSource, 0.0f }, { ParamIDs::space, 4.0f }, { ParamIDs::reverbMix, 45.0f } });
         addSet("Alpine Cowbells", "Percussive", "dark_iron", 7, { { ParamIDs::shakeSource, 1.0f }, { ParamIDs::shakeAlgo, 1.0f }, { ParamIDs::shakeRate, 5.5f }, { ParamIDs::reverbMix, 20.0f } });
+        static constexpr const char* notes[] {
+            "The usual start: brass handbells that shake when you play hard.",
+            "A crystal goblet that trembles when you press into a held key.",
+            "Church bronze. Raise the mod wheel to shake it.",
+            "Only the recordings of the handbell.",
+            "Only the recordings of the crystal bell.",
+            "Only the recordings of the bronze bell.",
+            "A large carillon in a stone church.",
+            "A strap of sleigh bells, shaken quickly.",
+            "A singing bowl with a slow beat.",
+            "A small celesta, quick and clear.",
+            "A soft swell with an octave floating in the tail.",
+            "Bright metal keys that beat against each other.",
+            "A minor bell with a droop in its pitch.",
+            "Tubular bells struck with a mallet.",
+            "A large, dark gong.",
+            "Tiny bells that sparkle and speed up.",
+            "A pair of agogo bells: every stroke bounces.",
+            "Bells and swell together, played with wheel and pressure.",
+            "Handbells on a table, with the others answering.",
+            "Handbells struck on the padded table.",
+            "Tower bells in a village church.",
+            "A carillon in the town.",
+            "Glasses ringing in a stone cistern.",
+            "Cowbells that swing on a hard key.",
+        };
+        jassert(list.size() == std::size(notes));
+        for (size_t i = 0; i < list.size(); ++i)
+        {
+            list[i].category = kFirstPresets;
+            list[i].note = notes[i];
+        }
+        addNewPresets(list);
         return list;
     }();
     return presets;

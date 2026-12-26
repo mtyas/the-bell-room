@@ -7,6 +7,7 @@ namespace
 {
     constexpr double kTwoPi = 6.28318530717958647692;
     constexpr double kPi    = 3.14159265358979323846;
+    constexpr float kSilent = 0.0002f; // the level of a partial that is turned right down
 
     inline float readCircularLinear(const std::array<float, ModalBellVoice::kDopplerDelaySize>& buf,
                                     int writeIdx, float delaySamples) noexcept
@@ -97,11 +98,12 @@ void ModalBellVoice::reset() noexcept
     attackEnv = 0.0f;
     pitchDroopEnv = 0.0f;
 
-    clapperActive = false;
-    clapperIsBowed = false;
-    clapperTime = 0.0f;
-    clapIc1 = clapIc2 = 0.0f;
-    clapMode1Re = clapMode1Im = 0.0f;
+    bowActive = false;
+    bowIc1 = bowIc2 = 0.0f;
+    knock.reset();
+    table.reset();
+    bouncesLeft = 0;
+    shelfLow = onsetGain = 0.0f;
     for (auto& s : shimmerModes)
         s = ShimmerMode{};
 
@@ -111,7 +113,7 @@ void ModalBellVoice::reset() noexcept
     dopplerPhase = 0.0f;
     dopplerAirLpL = dopplerAirLpR = 0.0f;
 
-    tiltLp = 0.0f;
+    tiltLowL = tiltLowR = 0.0f;
     strikePanJitter = 0.0f;
     handDampEnv = 1.0f;
     silenceCounter = 0;
@@ -122,15 +124,19 @@ void ModalBellVoice::reset() noexcept
 void ModalBellVoice::startNote(int midiNoteNumber, float targetFrequencyHz, float velocity,
                                int visualBellIdx, uint64_t ageCounter,
                                const SampleBank& bank, const ParamSnapshot& hostParams,
-                               Technique howToPlay, bool rung) noexcept
+                               Technique howToPlay, bool rung, bool written) noexcept
 {
     active = true;
     midiNote = midiNoteNumber;
     technique = howToPlay;
     rungByMethod = rung;
+    asWritten = written;
     channel = 0;
     const ParamSnapshot params = shape(hostParams);
-    thumpEnv = 0.0f;
+    knock.reset();
+    table.reset();
+    bouncesLeft = 0;
+    shelfLow = onsetGain = 0.0f;
     echoLevel = echoGain = 1.0f;
     samplesToTouch = 0.0;
     touchSamples = 0;
@@ -156,9 +162,8 @@ void ModalBellVoice::startNote(int midiNoteNumber, float targetFrequencyHz, floa
     sparkInjectR.fill(0.0f);
     contactProgress = 1.0;
 
-    clapperActive = false;
-    clapIc1 = clapIc2 = 0.0f;
-    clapMode1Re = clapMode1Im = 0.0f;
+    bowActive = false;
+    bowIc1 = bowIc2 = 0.0f;
     for (auto& s : shimmerModes)
         s = ShimmerMode{};
 
@@ -168,7 +173,7 @@ void ModalBellVoice::startNote(int midiNoteNumber, float targetFrequencyHz, floa
     dopplerAirLpL = dopplerAirLpR = 0.0f;
 
     svfFilter.reset();
-    tiltLp = 0.0f;
+    tiltLowL = tiltLowR = 0.0f;
     cachedMaterial = -1;
 
     const uint32_t seed = static_cast<uint32_t>((ageCounter * 2654435761ull) ^ static_cast<uint64_t>(midiNoteNumber * 7919) ^ 0x517cc1b7u);
@@ -176,11 +181,12 @@ void ModalBellVoice::startNote(int midiNoteNumber, float targetFrequencyHz, floa
     dopplerPhase = nextUnitRand() * static_cast<float>(kTwoPi);
     shaker.noteOn(currentVelocity, seed);
 
-    setupPartials(params, currentVelocity);
+    firstVelocity = currentVelocity;
+    setupPartials(params, currentVelocity, false);
     triggerStrike(currentVelocity, bank, params, true);
 }
 
-void ModalBellVoice::setupPartials(const ParamSnapshot& params, float velocity) noexcept
+void ModalBellVoice::setupPartials(const ParamSnapshot& params, float velocity, bool ringing) noexcept
 {
     const auto& forged = getMaterialSpec(params.materialPreset);
     const BellSet* set = params.bellSet > 0 ? &getBellSet(params.bellSet) : nullptr;
@@ -188,6 +194,10 @@ void ModalBellVoice::setupPartials(const ParamSnapshot& params, float velocity) 
     const auto& baseAmps = set != nullptr ? set->amps : forged.baseAmps;
     const float bendMul = std::pow(2.0f, pitchBendSemis / 12.0f);
     const float nyquistLimit = static_cast<float>(sampleRate * 0.45);
+
+    std::array<float, kNumPartials> before {};
+    for (int k = 0; k < kNumPartials; ++k)
+        before[k] = partials[k].enabled ? partials[k].amp : 0.0f;
 
     for (int k = 0; k < kNumPartials; ++k)
     {
@@ -224,8 +234,9 @@ void ModalBellVoice::setupPartials(const ParamSnapshot& params, float velocity) 
 
         const float brightTilt = (k >= 2) ? (0.45f + 1.15f * params.brightness) : 1.0f;
         const float velBright = (k >= 3) ? (0.55f + 0.65f * velocity) : 1.0f;
-        partials[k].amp = baseAmps[k] * sculptGain * brightTilt * velBright;
-        partials[k].enabled = (partials[k].amp > 0.0005f);
+        // A partial that is turned right down is struck all the same, far below hearing, so that it can be turned up while it rings
+        partials[k].amp = std::max(kSilent, baseAmps[k] * sculptGain * brightTilt * velBright);
+        partials[k].enabled = true;
 
         const float warbleBeatHz = params.warbleDepth * params.warbleRate * (0.35f + 0.25f * static_cast<float>(k % 4));
         const float freqL = freqHz - warbleBeatHz * 0.5f;
@@ -265,6 +276,14 @@ void ModalBellVoice::setupPartials(const ParamSnapshot& params, float velocity) 
         }
     }
 
+    // What rings already follows its new level, within a hundredth of a second
+    for (int k = 0; ringing && k < kNumPartials; ++k)
+        if (partials[k].enabled && before[k] > 0.0f)
+            partials[k].owed += std::log(partials[k].amp / before[k]);
+
+    cachedLevels = params.partials;
+    cachedHum = params.humLevel;
+    cachedBrightness = params.brightness;
     cachedMaterial = params.materialPreset;
     cachedBellSet = params.bellSet;
     cachedInharm = params.inharmonicity;
@@ -281,29 +300,16 @@ void ModalBellVoice::exciteModal(float velocity, const ParamSnapshot& params, bo
     const float v = std::clamp(velocity, 0.05f, 1.0f);
     const auto clapper = static_cast<ClapperType>(params.clapperType);
 
-    // Crisp Hertzian contact durations — fast & bright for metal/glass, soft & warm for felt/bowed
-    float baseContactMs = 0.85f;
-    float rolloffRate = 0.02f;
-    float sparkScale = 0.55f;
-    switch (clapper)
-    {
-        case ClapperType::HardSteel:  baseContactMs = 0.45f; rolloffRate = 0.00f; sparkScale = 0.95f; break;
-        case ClapperType::GlassBead:  baseContactMs = 0.55f; rolloffRate = 0.00f; sparkScale = 0.85f; break;
-        case ClapperType::BrassBall:  baseContactMs = 0.85f; rolloffRate = 0.02f; sparkScale = 0.60f; break;
-        case ClapperType::WoodMallet: baseContactMs = 1.80f; rolloffRate = 0.09f; sparkScale = 0.25f; break;
-        case ClapperType::SoftFelt:   baseContactMs = 4.80f; rolloffRate = 0.32f; sparkScale = 0.05f; break;
-        case ClapperType::BowedSwell: baseContactMs = std::max(35.0f, params.attackMs * 0.65f); rolloffRate = 0.14f; sparkScale = 0.0f; break;
-        default: break;
-    }
-
-    if (clapper == ClapperType::SoftFelt)
-        rolloffRate = 0.55f;
+    // Short and bright for metal and glass, long and warm for felt and the bow
+    const auto& striker = getStrikerSpec(params.clapperType);
+    const float baseContactMs = clapper == ClapperType::BowedSwell ? std::max(35.0f, params.attackMs * 0.65f) : striker.contactMs;
+    const float impact = getImpactGain(params.clapperLevel);
     const float velTighten = 1.12f - 0.24f * v;
     const float extraAttack = (clapper != ClapperType::BowedSwell && params.attackMs > 4.0f)
         ? (params.attackMs - 4.0f) * 0.45f
         : 0.0f;
     const float randDurationScale = 0.88f + 0.24f * nextUnitRand();
-    const float contactMs = std::clamp((baseContactMs * velTighten + extraAttack) * randDurationScale * params.contactScale, 0.35f, 220.0f);
+    const float contactMs = std::clamp((baseContactMs * velTighten + extraAttack) * randDurationScale * params.contactScale, 0.25f, 220.0f);
 
     const double contactSamples = std::max(8.0, static_cast<double>(contactMs) * 0.001 * sampleRate);
     contactProgress = 0.0;
@@ -312,6 +318,21 @@ void ModalBellVoice::exciteModal(float velocity, const ParamSnapshot& params, bo
     const float strikeAngle = nextUnitRand() * static_cast<float>(kTwoPi);
     const bool backStroke = (!isInitial) && ((strikeCounter % 2) == 1);
     const float strokeWarmth = backStroke ? 0.93f : 1.03f;
+
+    // A hard striker moves the weight to the upper partials without making the whole bell louder
+    std::array<float, kNumPartials> weights {};
+    float plain = 1.0e-9f, weighted = 1.0e-9f;
+    for (int k = 0; k < kNumPartials; ++k)
+    {
+        const auto& p = partials[k];
+        if (!p.enabled)
+            continue;
+        weights[k] = std::exp(-std::max(0.0f, p.ratio - 1.0f) * striker.rolloff)
+                     * (p.ratio > 1.0f ? std::pow(p.ratio, striker.lift) : p.ratio < 0.75f ? striker.humShare : 0.5f + 0.5f * striker.humShare);
+        plain += p.amp * p.amp;
+        weighted += p.amp * p.amp * weights[k] * weights[k];
+    }
+    const float even = std::min(1.0f, 1.05f * std::sqrt(plain / weighted));
 
     for (int k = 0; k < kNumPartials; ++k)
     {
@@ -325,21 +346,21 @@ void ModalBellVoice::exciteModal(float velocity, const ParamSnapshot& params, bo
             continue;
         }
 
-        const float malletRolloff = std::exp(-std::max(0.0f, p.ratio - 1.0f) * rolloffRate);
         const float rimMod = 1.0f + 0.16f * std::sin(static_cast<float>(k) * 1.73f + strikeAngle)
                                   + (nextUnitRand() * 2.0f - 1.0f) * 0.07f;
         const float stereoTiltL = 0.94f + 0.12f * nextUnitRand();
         const float stereoTiltR = 0.94f + 0.12f * nextUnitRand();
-        const float baseInj = p.amp * v * 0.23f * malletRolloff * std::clamp(rimMod, 0.74f, 1.26f) * (k >= 2 ? strokeWarmth : 1.0f);
+        const float baseInj = p.amp * v * 0.23f * weights[k] * even * std::clamp(rimMod, 0.74f, 1.26f) * (k >= 2 ? strokeWarmth : 1.0f);
 
         partialInjectL[k] = baseInj * stereoTiltL;
         partialInjectR[k] = baseInj * stereoTiltR;
         partialSign[k] = (nextUnitRand() < 0.5f) ? 1.0f : -1.0f;
 
         // Unified bell-metal transient sparkle directly on upper modal partials (k >= 2)
-        if (k >= 2 && sparkScale > 0.01f && params.clapperLevel > 0.01f)
+        if (k >= 2 && striker.spark > 0.01f && impact > 0.01f)
         {
-            const float sp = baseInj * sparkScale * params.clapperLevel * (0.45f + 0.55f * v) * 0.95f;
+            const float shine = baseInj + v * 0.23f * striker.flatness * impact;
+            const float sp = shine * striker.spark * impact * (0.45f + 0.55f * v) * 0.95f;
             sparkInjectL[k] = sp * stereoTiltL;
             sparkInjectR[k] = sp * stereoTiltR;
         }
@@ -363,102 +384,53 @@ void ModalBellVoice::exciteModal(float velocity, const ParamSnapshot& params, bo
     pitchDroopCoeff = static_cast<float>(std::exp(-1.0 / (0.095 * sampleRate)));
 }
 
+void ModalBellVoice::pushKnock(const StrikerSpec& striker, float level) noexcept
+{
+    // Small bells have small clappers
+    const double size = std::clamp(std::pow(static_cast<double>(baseFreqHz) / 523.25, 0.18), 0.75, 1.4);
+    const float over = std::max(3.0f, striker.contactMs * 0.35f * 0.001f * static_cast<float>(sampleRate));
+    for (int i = 0; i < StrikerSpec::kKnocks; ++i)
+    {
+        const auto at = static_cast<size_t>(i);
+        knock.setTone(i, striker.hertz[at] * size * (0.97 + 0.06 * static_cast<double>(nextUnitRand())), striker.seconds[at], sampleRate);
+        knock.push(i, level * striker.levels[at] * (0.85f + 0.30f * nextUnitRand()), over);
+    }
+}
+
 void ModalBellVoice::triggerExciter(float velocity, const ParamSnapshot& params, bool isInitial) noexcept
 {
     const auto clapper = static_cast<ClapperType>(params.clapperType);
+    const auto& striker = getStrikerSpec(params.clapperType);
     const float v = std::clamp(velocity, 0.05f, 1.0f);
     const bool backStroke = (!isInitial) && ((strikeCounter % 2) == 1);
 
-    // Subtle integrated physical clapper body (no harsh noise fizz!)
-    if (params.clapperLevel > 0.001f)
+    bowActive = false;
+    bouncesLeft = 0;
+    if (clapper == ClapperType::BowedSwell)
     {
-        if (clapper == ClapperType::BowedSwell)
+        if (params.clapperLevel > 0.001f)
         {
-            clapperActive = true;
-            clapperIsBowed = true;
-            clapperTime = 0.0f;
-            clapperTau = std::max(0.045f, params.attackMs * 0.0007f);
-            clapperGain = params.clapperLevel * v * 0.045f;
-            clapperNoiseGain = 0.0f;
+            bowActive = true;
+            bowTime = 0.0f;
+            bowTau = std::max(0.045f, params.attackMs * 0.0007f);
+            bowGain = params.clapperLevel * v * 0.045f;
             const float bowHz = std::clamp(baseFreqHz * 2.0f, 220.0f, 3600.0f);
-            clapBandF = 2.0f * std::sin(static_cast<float>(kPi * std::min<double>(bowHz, sampleRate * 0.42) / sampleRate));
-            clapBandQ = 0.25f;
-        }
-        else if (clapper == ClapperType::SoftFelt || clapper == ClapperType::WoodMallet || clapper == ClapperType::BrassBall)
-        {
-            float baseTauMs = 1.4f;
-            float centerHz = 950.0f;
-            float bwQ = 0.42f;
-            float noiseMix = 0.22f;
-            float mode1Ratio = 1.6f;
-            float modeDecayMs = 8.0f;
-            float levelScale = 0.08f;
-
-            if (clapper == ClapperType::SoftFelt)
-            {
-                baseTauMs = 3.8f;
-                centerHz = std::clamp(baseFreqHz * 0.65f, 160.0f, 460.0f);
-                bwQ = 0.58f;
-                noiseMix = 0.42f;
-                mode1Ratio = 0.85f;
-                modeDecayMs = 14.0f;
-                levelScale = 0.13f;
-            }
-            else if (clapper == ClapperType::WoodMallet)
-            {
-                baseTauMs = 1.9f;
-                centerHz = std::clamp(baseFreqHz * 1.4f, 460.0f, 1600.0f);
-                bwQ = 0.28f;
-                noiseMix = 0.28f;
-                mode1Ratio = 1.18f;
-                modeDecayMs = 11.0f;
-                levelScale = 0.12f;
-            }
-            else // BrassBall: tiny warm inner-rim tap
-            {
-                baseTauMs = 1.1f;
-                centerHz = std::clamp(baseFreqHz * 1.8f, 620.0f, 2200.0f);
-                bwQ = 0.44f;
-                noiseMix = 0.18f;
-                mode1Ratio = 1.45f;
-                modeDecayMs = 7.5f;
-                levelScale = 0.065f;
-            }
-
-            const float freqScatter = 0.90f + 0.20f * nextUnitRand();
-            const float tauScatter = (0.85f + 0.30f * nextUnitRand()) * (isInitial ? 1.0f : 1.18f);
-            const float strokeAtten = (isInitial ? 1.0f : 0.65f) * (backStroke ? 0.88f : 1.0f);
-
-            const float freqHz = std::clamp(centerHz * freqScatter, 90.0f, static_cast<float>(sampleRate * 0.40));
-            clapBandF = std::min(1.1f, 2.0f * std::sin(static_cast<float>(kPi * static_cast<double>(freqHz) / sampleRate)));
-            clapBandQ = bwQ;
-
-            clapperActive = true;
-            clapperIsBowed = false;
-            clapperTime = 0.0f;
-            clapperTau = std::max(0.00045f, baseTauMs * tauScatter * 0.001f);
-            clapperGain = params.clapperLevel * v * levelScale * strokeAtten;
-            clapperNoiseGain = noiseMix;
-
-            if (isInitial) { clapIc1 = clapIc2 = 0.0f; }
-            else { clapIc1 *= 0.35f; clapIc2 *= 0.35f; }
-
-            const float m1Hz = std::clamp(baseFreqHz * mode1Ratio * (0.92f + 0.16f * nextUnitRand()), 140.0f, static_cast<float>(sampleRate * 0.42));
-            const double w1 = kTwoPi * static_cast<double>(m1Hz) / sampleRate;
-            clapMode1Cos = static_cast<float>(std::cos(w1));
-            clapMode1Sin = static_cast<float>(std::sin(w1));
-            clapMode1Decay = static_cast<float>(std::exp(-4.5 / (static_cast<double>(modeDecayMs) * 0.001 * sampleRate)));
-            clapMode1Im += clapperGain * (1.0f - noiseMix * 0.4f) * 0.5f;
-        }
-        else
-        {
-            // HardSteel & GlassBead get their crisp metallic bite cleanly from the bell's own upper spark partials!
-            clapperActive = false;
+            bowBandF = 2.0f * std::sin(static_cast<float>(kPi * std::min<double>(bowHz, sampleRate * 0.42) / sampleRate));
+            bowBandQ = 0.25f;
         }
     }
-    else
+    else if (params.clapperLevel > 0.001f)
     {
-        clapperActive = false;
+        const float impact = getImpactGain(params.clapperLevel);
+        const float stroke = (isInitial ? 1.0f : 0.8f) * (backStroke ? 0.88f : 1.0f);
+        const float level = impact * v * (0.4f + 0.6f * v) * 0.085f * stroke;
+        pushKnock(striker, level);
+        if (striker.bounce > 0.0f)
+        {
+            bouncesLeft = 2;
+            bounceGap = samplesToBounce = static_cast<int>(striker.bounceMs * (0.9f + 0.2f * nextUnitRand()) * 0.001f * static_cast<float>(sampleRate));
+            bounceLevel = level * striker.bounce;
+        }
     }
 
     // Pitch-locked Harmonic Shimmer (replaces unrelated 4-9 kHz random jingle beeps!)
@@ -562,13 +534,27 @@ void ModalBellVoice::triggerStrike(float velocity, const SampleBank& bank, const
     // 3) Clapper & Pitch-Locked Shimmer
     triggerExciter(currentVelocity, params, isInitial);
 
-    // 4) The table under a martellato
+    // How the striker sounds in the recordings: the usual brass ball leaves them as they are
+    {
+        const auto& striker = getStrikerSpec(params.clapperType);
+        auto gain = [](float decibels) { return std::exp(decibels * 0.11512925f); };
+        const float onset = params.clapperLevel >= 0.35f ? striker.recordingOnset * (params.clapperLevel - 0.35f) / 0.65f
+                                                         : -7.0f * (0.35f - params.clapperLevel) / 0.35f;
+        shelfGain = gain(striker.recordingShelf);
+        onsetGain = shelfGain * (gain(static_cast<ClapperType>(params.clapperType) == ClapperType::BowedSwell ? 0.0f : onset) - 1.0f);
+        onsetDecay = static_cast<float>(std::exp(-1.0 / (0.011 * sampleRate)));
+    }
+
+    // 4) The padded table under a martellato: foam and wood, three low tones and no noise
     if (params.tableThump > 0.0f)
     {
-        thumpEnv = params.tableThump * currentVelocity * 0.30f;
-        thumpDecay = static_cast<float>(std::exp(-1.0 / (0.016 * sampleRate)));
-        thumpPhase = 0.0f;
-        thumpStep = static_cast<float>(kTwoPi * (105.0 + 30.0 * nextUnitRand()) / sampleRate);
+        static constexpr std::array<float, 3> hertz { 88.0f, 151.0f, 243.0f }, seconds { 0.060f, 0.040f, 0.024f }, levels { 0.17f, 0.10f, 0.05f };
+        for (int i = 0; i < 3; ++i)
+        {
+            const auto at = static_cast<size_t>(i);
+            table.setTone(i, hertz[at] * (0.94 + 0.12 * static_cast<double>(nextUnitRand())), seconds[at], sampleRate);
+            table.push(i, params.tableThump * currentVelocity * levels[at], 0.005f * static_cast<float>(sampleRate));
+        }
     }
 
     // 5) The first touch of an echo comes half a beat after the strike
@@ -593,7 +579,7 @@ void ModalBellVoice::setSustain(bool down) noexcept
 bool ModalBellVoice::renderNextBlock(float* outL, float* outR, int numSamples,
                                      const SampleBank& bank, const ParamSnapshot& hostParams, double hostBpm,
                                      uint32_t& outStrikeIncrements, float& outLastStrikeVel,
-                                     float& outShakeEnergy, bool& outHeld) noexcept
+                                     float& outShakeEnergy, bool& outHeld, StrokeLog& log, int logOffset) noexcept
 {
     if (!active)
         return false;
@@ -609,9 +595,24 @@ bool ModalBellVoice::renderNextBlock(float* outL, float* outR, int numSamples,
         std::abs(cachedWarbleRate - params.warbleRate) > 0.01f ||
         std::abs(cachedModalDecay - params.modalDecay) > 0.02f ||
         std::abs(cachedHfDamp - params.hfDamp) > 0.005f ||
-        std::abs(cachedPitchBend - pitchBendSemis) > 0.002f)
+        std::abs(cachedPitchBend - pitchBendSemis) > 0.002f ||
+        !juce::exactlyEqual(cachedHum, params.humLevel) || !juce::exactlyEqual(cachedBrightness, params.brightness) || cachedLevels != params.partials)
     {
-        setupPartials(params, currentVelocity);
+        setupPartials(params, firstVelocity, true);
+    }
+
+    // Partials on their way to a new level
+    std::array<float, kNumPartials> follow;
+    follow.fill(1.0f);
+    for (int k = 0; k < kNumPartials; ++k)
+    {
+        auto& p = partials[k];
+        if (juce::exactlyEqual(p.owed, 0.0f))
+            continue;
+        const float most = static_cast<float>(numSamples) / (0.010f * static_cast<float>(sampleRate)) * 3.0f;
+        const float now = std::abs(p.owed) < 0.001f ? p.owed : std::clamp(p.owed, -most, most);
+        p.owed -= now;
+        follow[k] = std::exp(now / static_cast<float>(numSamples));
     }
 
     const float velMod = 1.0f + params.filterVel * currentVelocity * 1.4f;
@@ -639,7 +640,14 @@ bool ModalBellVoice::renderNextBlock(float* outL, float* outR, int numSamples,
         : 1.0f;
 
     float blockPeak = 0.0f;
-    const float tiltCoeff = static_cast<float>(std::exp(-kTwoPi * std::min(8000.0, static_cast<double>(cutoff)) / sampleRate));
+    // The tilt turns around the cutoff; a hard strike leans it to the bright side, a soft one to the dark
+    const bool tilts = static_cast<FilterMode>(params.filterMode) == FilterMode::Tilt;
+    const float tiltDb = getTiltDecibels(params.filterTilt, params.filterVel, currentVelocity);
+    const float tiltUp = std::exp(tiltDb * 0.11512925f), tiltDown = 1.0f / tiltUp;
+    // One straight line in decibels: (s * up + w) / (s + w * up), which is 0 dB at the cutoff
+    const float tiltG = std::tan(static_cast<float>(kPi) * std::min(0.45f, params.filterCutoff * tiltUp / static_cast<float>(sampleRate)));
+    const float tiltCoeff = tiltG / (1.0f + tiltG);
+    const float shelfCoeff = 1.0f - static_cast<float>(std::exp(-kTwoPi * 2000.0 / sampleRate));
     const float dtSec = static_cast<float>(1.0 / sampleRate);
     const float echoSmoothing = 1.0f - static_cast<float>(std::exp(-1.0 / (0.006 * sampleRate)));
 
@@ -659,6 +667,7 @@ bool ModalBellVoice::renderNextBlock(float* outL, float* outR, int numSamples,
         {
             triggerStrike(shakeStep.strikeVelocity, bank, params, false);
             ++outStrikeIncrements;
+            log.strike(logOffset + i, midiNote, shakeStep.strikeVelocity);
             outLastStrikeVel = shakeStep.strikeVelocity;
         }
         currentPanSwing = shakeStep.panSwing;
@@ -700,6 +709,9 @@ bool ModalBellVoice::renderNextBlock(float* outL, float* outR, int numSamples,
                 if (slot.position >= static_cast<double>(slot.numSamples - 2) || slot.env < 0.00015f)
                     slot.playing = false;
             }
+            shelfLow += shelfCoeff * (sampleOut - shelfLow);
+            onsetGain *= onsetDecay;
+            sampleOut += (sampleOut - shelfLow) * (shelfGain - 1.0f + onsetGain);
         }
 
         // 3) 12-Partial Stereo Modal Resonators + Crisp Metallic Sparkle
@@ -728,10 +740,11 @@ bool ModalBellVoice::renderNextBlock(float* outL, float* outR, int numSamples,
                 auto& p = partials[k];
                 if (!p.enabled) continue;
 
-                float nReL = (p.reL * p.cosL - p.imL * p.sinL) * p.decayStep;
-                float nImL = (p.reL * p.sinL + p.imL * p.cosL) * p.decayStep;
-                float nReR = (p.reR * p.cosR - p.imR * p.sinR) * p.decayStep;
-                float nImR = (p.reR * p.sinR + p.imR * p.cosR) * p.decayStep;
+                const float step = p.decayStep * follow[k];
+                float nReL = (p.reL * p.cosL - p.imL * p.sinL) * step;
+                float nImL = (p.reL * p.sinL + p.imL * p.cosL) * step;
+                float nReR = (p.reR * p.cosR - p.imR * p.sinR) * step;
+                float nImR = (p.reR * p.sinR + p.imR * p.cosR) * step;
 
                 float sReL = (p.sparkReL * p.cosL - p.sparkImL * p.sinL) * p.sparkDecay;
                 float sImL = (p.sparkReL * p.sinL + p.sparkImL * p.cosL) * p.sparkDecay;
@@ -804,44 +817,28 @@ bool ModalBellVoice::renderNextBlock(float* outL, float* outR, int numSamples,
 
         // 4) Integrated Clapper Body + Pitch-Locked Harmonic Shimmer
         float exciterMono = 0.0f;
-        if (clapperActive)
+        if (bowActive)
         {
-            clapperTime += dtSec;
-            const float x = clapperTime / std::max(0.0002f, clapperTau);
-            const float gammaEnv = x * std::exp(1.0f - x);
-
-            if (clapperIsBowed)
-            {
-                const float white = nextUnitRand() * 2.0f - 1.0f;
-                const float v3 = white * gammaEnv - clapIc2;
-                const float v1 = (clapBandF * clapIc1 + clapBandF * v3) / (1.0f + clapBandF * (clapBandF + clapBandQ));
-                const float v2 = clapIc2 + clapBandF * v1;
-                clapIc1 = 2.0f * v1 - clapIc1;
-                clapIc2 = 2.0f * v2 - clapIc2;
-                exciterMono += v1 * clapperGain * attackEnv;
-                if (x > 9.0f) clapperActive = false;
-            }
-            else
-            {
-                const float white = nextUnitRand() * 2.0f - 1.0f;
-                const float excIn = white * gammaEnv * clapperGain * clapperNoiseGain;
-                const float v3 = excIn - clapIc2;
-                const float v1 = (clapBandF * clapIc1 + clapBandF * v3) / (1.0f + clapBandF * (clapBandF + clapBandQ));
-                const float v2 = clapIc2 + clapBandF * v1;
-                clapIc1 = 2.0f * v1 - clapIc1;
-                clapIc2 = 2.0f * v2 - clapIc2;
-                exciterMono += v1;
-
-                const float r1 = (clapMode1Re * clapMode1Cos - clapMode1Im * clapMode1Sin) * clapMode1Decay;
-                const float i1 = (clapMode1Re * clapMode1Sin + clapMode1Im * clapMode1Cos) * clapMode1Decay;
-                clapMode1Re = r1; clapMode1Im = i1;
-                const float modeShape = std::min(1.0f, clapperTime / std::max(0.0004f, clapperTau * 0.6f));
-                exciterMono += r1 * modeShape;
-
-                if (x > 10.0f && std::abs(r1) < 1e-5f && std::abs(v1) < 1e-5f)
-                    clapperActive = false;
-            }
+            bowTime += dtSec;
+            const float x = bowTime / std::max(0.0002f, bowTau);
+            const float white = nextUnitRand() * 2.0f - 1.0f;
+            const float v3 = white * x * std::exp(1.0f - x) - bowIc2;
+            const float v1 = (bowBandF * bowIc1 + bowBandF * v3) / (1.0f + bowBandF * (bowBandF + bowBandQ));
+            const float v2 = bowIc2 + bowBandF * v1;
+            bowIc1 = 2.0f * v1 - bowIc1;
+            bowIc2 = 2.0f * v2 - bowIc2;
+            exciterMono += v1 * bowGain * attackEnv;
+            if (x > 9.0f) bowActive = false;
         }
+        if (bouncesLeft > 0 && --samplesToBounce <= 0)
+        {
+            pushKnock(getStrikerSpec(params.clapperType), bounceLevel);
+            bounceLevel *= 0.5f;
+            samplesToBounce = bounceGap = bounceGap * 6 / 10;
+            --bouncesLeft;
+        }
+        if (knock.isActive())
+            exciterMono += knock.process();
 
         for (int m = 0; m < kNumShimmerModes; ++m)
         {
@@ -864,13 +861,8 @@ bool ModalBellVoice::renderNextBlock(float* outL, float* outR, int numSamples,
                 sm.active = false;
         }
 
-        if (thumpEnv > 1e-5f)
-        {
-            thumpPhase += thumpStep;
-            thumpNoise += 0.06f * ((nextUnitRand() * 2.0f - 1.0f) - thumpNoise);
-            exciterMono += thumpEnv * (std::sin(thumpPhase) + 1.6f * thumpNoise);
-            thumpEnv *= thumpDecay;
-        }
+        if (table.isActive())
+            exciterMono += table.process();
 
         // Blend Sample + Modal + Exciter
         float sigL = sampleOut * sampleWeight + modalL * modalWeight + exciterMono;
@@ -909,13 +901,16 @@ bool ModalBellVoice::renderNextBlock(float* outL, float* outR, int numSamples,
         dopplerWrite = (dopplerWrite + 1) & (kDopplerDelaySize - 1);
 
         // 6) Filter (Tilt vs SVF)
-        if (static_cast<FilterMode>(params.filterMode) == FilterMode::Tilt)
+        if (tilts)
         {
-            const float monoIn = 0.5f * (sigL + sigR);
-            tiltLp = tiltLp * tiltCoeff + monoIn * (1.0f - tiltCoeff);
-            const float bias = std::clamp((params.filterCutoff - 4000.0f) / 14000.0f, -0.6f, 0.6f);
-            sigL += (sigL - tiltLp) * bias - tiltLp * bias * 0.35f;
-            sigR += (sigR - tiltLp) * bias - tiltLp * bias * 0.35f;
+            auto turn = [&](float in, float& state)
+            {
+                const float step = (in - state) * tiltCoeff, low = state + step;
+                state = low + step;
+                return in * tiltUp + low * (tiltDown - tiltUp);
+            };
+            sigL = turn(sigL, tiltLowL);
+            sigR = turn(sigR, tiltLowR);
         }
         else if (params.filterCutoff < 19200.0f || params.filterMode != 0 || params.filterRes > 0.12f)
         {
@@ -987,7 +982,7 @@ bool ModalBellVoice::renderNextBlock(float* outL, float* outR, int numSamples,
     outHeld = shaker.isNoteHeldOrSustained();
 
     const bool anySlotPlaying = sampleSlots[0].playing || sampleSlots[1].playing;
-    if (blockPeak < 1e-5f && !anySlotPlaying && !outHeld && contactProgress >= 1.0 && !clapperActive && thumpEnv <= 1e-5f)
+    if (blockPeak < 1e-5f && !anySlotPlaying && !outHeld && contactProgress >= 1.0 && !bowActive && bouncesLeft == 0 && !knock.isActive() && !table.isActive())
     {
         silenceCounter += numSamples;
         if (silenceCounter > static_cast<int>(sampleRate * 0.08))

@@ -105,6 +105,10 @@ namespace ParamIDs
     inline constexpr const char* ringTenor       = "ring_tenor";
     inline constexpr const char* ringStriking    = "ring_striking";
 
+    // Added after 1.1.0
+    inline constexpr const char* filterTilt      = "filter_tilt";
+    inline constexpr const char* micFar          = "mic_far";
+
     inline constexpr std::array<const char*, 8> partialIDs = {
         partial1, partial2, partial3, partial4,
         partial5, partial6, partial7, partial8
@@ -273,6 +277,7 @@ struct ParamSnapshot
     int   filterMode = 0;
     float filterCutoff = 16000.0f;
     float filterRes = 0.10f;
+    float filterTilt = 0.30f;
     float filterVel = 0.35f;
     float saturation = 0.10f;
     float stereoWidth = 1.0f;
@@ -289,6 +294,7 @@ struct ParamSnapshot
     float dopplerMix = 0.0f; // -1 = pure vibrato, 0 = natural coupled Doppler, +1 = pure tremolo
 
     float micDistance = 1.35f;
+    float micFar = 0.0f; // further back than the 6 m that the distance reaches
     float micPan = 0.0f;
     float micHeight = 1.5f;
     int   micConfig = 1;   // ORTF Stereo
@@ -336,6 +342,12 @@ struct ParamSnapshot
         }
     }
 };
+
+/** How far the Tilt filter leans: this much up above the cutoff, and as much down below it */
+inline float getTiltDecibels(float tilt, float velocityAmount, float velocity) noexcept
+{
+    return std::clamp(tilt * 15.0f + velocityAmount * (velocity - 0.6f) * 10.0f, -18.0f, 18.0f);
+}
 
 struct ParamPointers
 {
@@ -418,6 +430,8 @@ struct ParamPointers
     std::atomic<float>* ringDiv = nullptr;
     std::atomic<float>* ringTenor = nullptr;
     std::atomic<float>* ringStriking = nullptr;
+    std::atomic<float>* filterTilt = nullptr;
+    std::atomic<float>* micFar = nullptr;
 
     void bind(juce::AudioProcessorValueTreeState& apvts)
     {
@@ -502,6 +516,8 @@ struct ParamPointers
         ringDiv = p(ParamIDs::ringDiv);
         ringTenor = p(ParamIDs::ringTenor);
         ringStriking = p(ParamIDs::ringStriking);
+        filterTilt = p(ParamIDs::filterTilt);
+        micFar = p(ParamIDs::micFar);
     }
 
     ParamSnapshot read() const
@@ -589,6 +605,8 @@ struct ParamPointers
         s.ringDiv = static_cast<int>(load(ringDiv, 3.0f));
         s.ringTenor = static_cast<int>(load(ringTenor, 60.0f));
         s.ringStriking = load(ringStriking, 15.0f) * 0.01f;
+        s.filterTilt = load(filterTilt, 30.0f) * 0.01f;
+        s.micFar = load(micFar, 0.0f);
         return s;
     }
 };
@@ -754,6 +772,14 @@ inline juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout
                 return (t.substring(shift != 0 ? 2 : 1).getIntValue() + 1) * 12 + step + shift;
             })));
     addF(ParamIDs::ringStriking, "Uneven Striking", 0.0f, 100.0f, 0.1f, 15.0f, 1.0f, "%");
+
+    // Added after 1.1.0
+    auto addLater = [&](const char* id, const char* name, float minV, float maxV, float step, float defV, const char* unit)
+    {
+        params.push_back(std::make_unique<APF>(juce::ParameterID{ id, 2 }, name, NR(minV, maxV, step), defV, juce::AudioParameterFloatAttributes().withLabel(unit)));
+    };
+    addLater(ParamIDs::filterTilt, "Filter Tilt", -100.0f, 100.0f, 0.1f, 30.0f, "%");
+    addLater(ParamIDs::micFar, "Mic Beyond 6 m", 0.0f, 15.0f, 0.01f, 0.0f, "m");
 
     return { params.begin(), params.end() };
 }
