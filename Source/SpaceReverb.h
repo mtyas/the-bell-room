@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ImpulseHandover.h"
 #include "Parameters.h"
 #include <juce_dsp/juce_dsp.h>
 #include <atomic>
@@ -33,6 +34,7 @@ private:
     void load(int space);
 
     juce::dsp::Convolution convolution { juce::dsp::Convolution::NonUniform { 512 } };
+    ImpulseHandover handover;
     juce::AudioBuffer<float> wet, userImpulse;
     double userRate = 48000.0;
     std::atomic<int> loaded { 0 };

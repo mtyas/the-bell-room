@@ -128,10 +128,21 @@ BellRoomAudioProcessorEditor::BellRoomAudioProcessorEditor(BellRoomAudioProcesso
                 processorRef.triggerGuiNoteOff(int(args[0]), int(args[1]));
             completion({});
         })
+        .withNativeFunction("guiKey", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion)
+        {
+            if (args.size() >= 2)
+                processorRef.triggerKey(int(args[0]), static_cast<float>(double(args[1])));
+            completion({});
+        })
         .withNativeFunction("loadPreset", [this](const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion completion)
         {
-            if (args.size() >= 1)
-                processorRef.applyPreset(int(args[0]));
+            // Nothing comes back if the file is gone
+            if (args.isEmpty() || !processorRef.loadPreset(args[0].toString()))
+                return completion({});
+            auto& library = processorRef.getPresetLibrary();
+            for (const auto& entry : library.getEntries())
+                if (entry.id == args[0].toString())
+                    library.addRecent(entry.key());
             completion(buildParamSnapshotVar());
         })
         .withNativeFunction("randomizeBell", [this](const juce::Array<juce::var>&, juce::WebBrowserComponent::NativeFunctionCompletion completion)
@@ -166,7 +177,7 @@ BellRoomAudioProcessorEditor::BellRoomAudioProcessorEditor(BellRoomAudioProcesso
 
     for (auto* p : processorRef.getParameters())
         lastSentValues.push_back(p->getValue());
-    lastSentProgram = processorRef.getCurrentProgram();
+    lastSentPreset = processorRef.getCurrentPresetId();
 
     startTimerHz(60);
 }
@@ -234,6 +245,48 @@ juce::var BellRoomAudioProcessorEditor::buildParamSnapshotVar() const
     return juce::var(obj);
 }
 
+juce::var BellRoomAudioProcessorEditor::buildPresetsVar() const
+{
+    const auto& library = processorRef.getPresetLibrary();
+    const auto entries = library.getEntries();
+    juce::Array<juce::var> list, favourites, recent;
+    for (const auto& entry : entries)
+    {
+        auto* o = new juce::DynamicObject();
+        o->setProperty("id", entry.id);
+        o->setProperty("name", entry.name);
+        o->setProperty("category", entry.category);
+        o->setProperty("note", entry.note);
+        o->setProperty("own", entry.own);
+        list.add(juce::var(o));
+    }
+    for (const auto& id : library.getFavourites(entries))
+        favourites.add(id);
+    for (const auto& id : library.getRecent(entries))
+        recent.add(id);
+    auto* root = new juce::DynamicObject();
+    root->setProperty("presets", list);
+    root->setProperty("favourites", favourites);
+    root->setProperty("recent", recent);
+    return juce::var(root);
+}
+
+juce::File BellRoomAudioProcessorEditor::writeTake() const
+{
+    auto& recorder = processorRef.getRecorder();
+    recorder.collect();
+    if (recorder.getNumStrokes() == 0)
+        return {};
+    // In a folder that stays: some hosts keep a link to the file instead of copying it
+    const auto file = PresetLibrary::getUserFolder().getChildFile("Takes").getChildFile(
+        "Bells " + recorder.getTakeTime().formatted("%Y-%m-%d %H.%M.%S") + ".mid");
+    file.getParentDirectory().createDirectory();
+    juce::MemoryOutputStream bytes;
+    if (!recorder.createMidiFile().writeTo(bytes) || !file.replaceWithData(bytes.getData(), bytes.getDataSize()))
+        return {};
+    return file;
+}
+
 juce::var BellRoomAudioProcessorEditor::buildExtrasVar() const
 {
     auto* root = new juce::DynamicObject();
@@ -296,6 +349,83 @@ void BellRoomAudioProcessorEditor::handleCommand(const juce::Array<juce::var>& a
         processorRef.getABCompare().toggle();
     else if (name == "copyToOther")
         processorRef.getABCompare().copyToOther();
+    else if (name == "presets")
+        return done(buildPresetsVar());
+    else if (name == "favourite" && args.size() > 2)
+        processorRef.getPresetLibrary().setFavourite(value.toString(), static_cast<bool>(args[2]));
+    else if (name == "presetExists" && args.size() > 2)
+        return done(processorRef.getPresetLibrary().exists(processorRef.getPresetLibrary().getIdFor(value.toString(), args[2].toString())));
+    else if (name == "savePreset" && args.size() > 3)
+    {
+        auto& library = processorRef.getPresetLibrary();
+        const auto id = library.getIdFor(value.toString(), args[2].toString());
+        auto sound = processorRef.captureSound();
+        sound.note = args[3].toString().trim();
+        if (id.isEmpty())
+            return done("Please give the preset a name");
+        if (!library.save(id, sound))
+            return done("The preset could not be written to " + library.folder.getFullPathName());
+        processorRef.nameCurrentPreset(id);
+    }
+    else if (name == "renamePreset" && args.size() > 2)
+    {
+        const auto id = processorRef.getPresetLibrary().rename(value.toString(), args[2].toString());
+        if (id.isEmpty())
+            return done("That name is taken or can't be used");
+        if (processorRef.getCurrentPresetId() == value.toString())
+            processorRef.nameCurrentPreset(id);
+    }
+    else if (name == "removePreset")
+    {
+        if (!processorRef.getPresetLibrary().remove(value.toString()))
+            return done("The preset could not be moved to the bin");
+    }
+    else if (name == "presetFolder")
+    {
+        processorRef.getPresetLibrary().folder.createDirectory();
+        processorRef.getPresetLibrary().folder.revealToUser();
+    }
+    else if (name == "record")
+    {
+        if (static_cast<bool>(value))
+            processorRef.getRecorder().start();
+        else
+            processorRef.getRecorder().stop();
+    }
+    else if (name == "clearTake")
+        processorRef.getRecorder().clear();
+    else if (name == "dragTake")
+    {
+        const auto file = writeTake();
+        if (file == juce::File())
+            return done("There is nothing in the take yet");
+        done(juce::String());
+        const auto drag = [file, safe = juce::Component::SafePointer<juce::WebBrowserComponent>(webView.get())]
+        {
+            if (safe != nullptr)
+                juce::DragAndDropContainer::performExternalDragDropOfFiles({ file.getFullPathName() }, false, safe);
+        };
+       #if JUCE_MAC
+        drag(); // starts from the mouse event that is being handled
+       #else
+        juce::MessageManager::callAsync(drag); // the page may not wait for the end of it
+       #endif
+        return;
+    }
+    else if (name == "saveTake")
+    {
+        const auto take = writeTake();
+        if (take == juce::File())
+            return done("There is nothing in the take yet");
+        fileChooser = std::make_unique<juce::FileChooser>("Save the take", juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile(take.getFileName()), "*.mid");
+        fileChooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
+                                 [done, take](const juce::FileChooser& chooser)
+        {
+            const auto target = chooser.getResult();
+            done(target == juce::File() || take.copyFileTo(target.withFileExtension("mid")) ? juce::String() : juce::String("The file could not be written"));
+        });
+        return;
+    }
     else if (name == "bellSet")
         processorRef.applyBellSet(static_cast<int>(value));
     else if (name == "course")
@@ -370,20 +500,9 @@ juce::var BellRoomAudioProcessorEditor::handleGetInitialState(const juce::Array<
     root->setProperty("extras", buildExtrasVar());
 
     root->setProperty("params", buildParamSnapshotVar());
-    root->setProperty("currentPreset", processorRef.getCurrentProgram());
+    root->setProperty("currentPreset", processorRef.getCurrentPresetId());
 
-    juce::Array<juce::var> presetList;
-    const auto& presets = getFactoryPresets();
-    for (int i = 0; i < static_cast<int>(presets.size()); ++i)
-    {
-        auto* pObj = new juce::DynamicObject();
-        pObj->setProperty("index", i);
-        pObj->setProperty("name", presets[static_cast<size_t>(i)].name);
-        pObj->setProperty("category", presets[static_cast<size_t>(i)].category);
-        pObj->setProperty("material", presets[static_cast<size_t>(i)].visualMaterial);
-        presetList.add(juce::var(pObj));
-    }
-    root->setProperty("presets", presetList);
+    root->setProperty("library", buildPresetsVar());
     root->setProperty("version", BELL_ROOM_VERSION);
     root->setProperty("page", pageNames[processorRef.windowState.page.load()]);
 
@@ -455,6 +574,9 @@ void BellRoomAudioProcessorEditor::timerCallback()
     for (auto packed = tel.ringingRow.load(std::memory_order_relaxed); packed != 0; packed >>= 4)
         row << juce::String("?1234567890ET").substring(static_cast<int>(packed & 15), static_cast<int>(packed & 15) + 1);
     live->setProperty("ringBells", row);
+    auto& recorder = processorRef.getRecorder();
+    live->setProperty("take", juce::Array<juce::var> { recorder.isRecording(), recorder.getNumStrokes(), std::round(recorder.getLength()) });
+    live->setProperty("asWritten", tel.asWritten.load(std::memory_order_relaxed));
 
     // A few more after the last change, so that the meters can fall and what was lit can go out
     if (const auto text = juce::JSON::toString(liveVar, true); text != lastLive)
@@ -488,10 +610,10 @@ void BellRoomAudioProcessorEditor::timerCallback()
         if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*>(parameters[i]))
             changed->setProperty(ranged->paramID, static_cast<double>(ranged->convertFrom0to1(value)));
     }
-    if (const int program = processorRef.getCurrentProgram(); program != lastSentProgram)
+    if (const auto preset = processorRef.getCurrentPresetId(); preset != lastSentPreset)
     {
-        lastSentProgram = program;
-        changed->setProperty("_currentPreset", program);
+        lastSentPreset = preset;
+        changed->setProperty("_currentPreset", preset);
     }
     if (!changed->getProperties().isEmpty())
         webView->emitEventIfBrowserIsVisible("paramsSync", changedVar);

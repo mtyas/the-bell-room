@@ -1,4 +1,5 @@
 #include "BellRoomSynth.h"
+#include "StrokeRecorder.h"
 #include <cmath>
 #include <algorithm>
 
@@ -52,6 +53,8 @@ void BellRoomSynth::reset() noexcept
     polyAftertouchMap.fill(0.0f);
     mpe.reset();
     heldKeys.reset();
+    asWritten = wasPlaying = false;
+    strokes.clear();
     ringer.setKeyHeld(false);
     ringer.stop();
     answering.reset();
@@ -177,10 +180,25 @@ void BellRoomSynth::startBellNote(int midiNote, float velocity, int bellIdx, int
     if (tuning.isActive() && !tuning.isNoteUsed(midiNote))
         return; // a key that the tuning leaves silent
 
+    strokes.strike(eventAt, midiNote, velocity);
+    if (asWritten)
+    {
+        // The next stroke of a written shake falls on the bell that still rings, as it did when it was played
+        for (auto& v : voices)
+        {
+            if (v.isActive() && v.isAsWritten() && v.getMidiNote() == midiNote && v.getChannel() == channel && v.ringsFreely())
+            {
+                v.strikeAgain(velocity, static_cast<uint32_t>(ageCounter++), bank, v.shape(params));
+                showStrike(bellIdx, midiNote, velocity);
+                return;
+            }
+        }
+    }
+
     if (auto* v = allocateVoice(midiNote, params))
     {
         v->startNote(midiNote, getNoteFrequency(midiNote, params), velocity, bellIdx, ageCounter++, bank, params,
-                     static_cast<Technique>(technique), false);
+                     static_cast<Technique>(technique), false, asWritten);
         v->setChannel(channel);
         v->setModWheel(modWheel);
         v->setChannelAftertouch(channelAT);
@@ -204,6 +222,7 @@ void BellRoomSynth::ringBell(const ChangeRinger::Blow& blow, const SampleBank& b
     const int note = std::clamp(ringingTenor + scale[static_cast<size_t>(fromTenor)], 0, 127);
     const int bellIdx = fromTenor % params.getBellCount();
     const float velocity = blow.handstroke ? 0.80f : 0.74f;
+    strokes.strike(eventAt, note, velocity, true);
 
     // The next blow falls on the bell while it still rings
     for (auto& v : voices)
@@ -250,6 +269,7 @@ void BellRoomSynth::triggerManualShake(int bellIdx, int midiNote, float velocity
     if (targetVoice != nullptr)
     {
         targetVoice->triggerStrike(velocity, bank, targetVoice->shape(params), false);
+        strokes.strike(eventAt, targetVoice->getMidiNote(), velocity, !targetVoice->isHeld());
         showStrike(targetBell, targetVoice->getMidiNote(), velocity);
     }
     else
@@ -284,8 +304,51 @@ void BellRoomSynth::allNotesOff(bool immediate) noexcept
         sustainPedal = false;
         ringer.stop();
         answering.reset();
+        asWritten = false;
         panicked = true;
     }
+}
+
+void BellRoomSynth::logReleases() noexcept
+{
+    for (auto& v : voices)
+    {
+        if (!v.takeRelease())
+            continue;
+        bool stillHeld = false;
+        for (const auto& other : voices)
+            stillHeld = stillHeld || (other.isActive() && other.isHeld() && other.getMidiNote() == v.getMidiNote());
+        if (!stillHeld)
+            strokes.release(eventAt, v.getMidiNote());
+    }
+}
+
+void BellRoomSynth::pressKey(int note, float velocity, int channel, const SampleBank& bank, const ParamSnapshot& params) noexcept
+{
+    if (keysRingMethod(params))
+    {
+        // Keys ring the whole band: the lowest one held is the tenor
+        heldKeys.set(static_cast<size_t>(note));
+        ringingTenor = getLowestHeldKey();
+        ringer.setKeyHeld(true);
+    }
+    else
+    {
+        startBellNote(note, velocity, mapMidiNoteToBellIndex(note, params.getBellCount()), channel, bank, params);
+    }
+}
+
+void BellRoomSynth::releaseKey(int note, int channel) noexcept
+{
+    if (heldKeys[static_cast<size_t>(note)])
+    {
+        heldKeys.reset(static_cast<size_t>(note));
+        if (heldKeys.any())
+            ringingTenor = getLowestHeldKey();
+        else
+            ringer.setKeyHeld(false);
+    }
+    stopBellNote(note, channel);
 }
 
 void BellRoomSynth::handleMidiMessage(const juce::MidiMessage& msg, const SampleBank& bank, const ParamSnapshot& params) noexcept
@@ -312,30 +375,14 @@ void BellRoomSynth::handleMidiMessage(const juce::MidiMessage& msg, const Sample
         {
             technique = note - kFirstTechniqueKey;
         }
-        else if (keysRingMethod(params))
-        {
-            // Keys ring the whole band: the lowest one held is the tenor
-            heldKeys.set(static_cast<size_t>(note));
-            ringingTenor = getLowestHeldKey();
-            ringer.setKeyHeld(true);
-        }
         else
         {
-            startBellNote(note, msg.getFloatVelocity(), mapMidiNoteToBellIndex(note, params.getBellCount()), mpe.noteChannel(msg), bank, params);
+            pressKey(note, msg.getFloatVelocity(), mpe.noteChannel(msg), bank, params);
         }
     }
     else if (msg.isNoteOff())
     {
-        const int note = msg.getNoteNumber();
-        if (heldKeys[static_cast<size_t>(note)])
-        {
-            heldKeys.reset(static_cast<size_t>(note));
-            if (heldKeys.any())
-                ringingTenor = getLowestHeldKey();
-            else
-                ringer.setKeyHeld(false);
-        }
-        stopBellNote(note, mpe.noteChannel(msg));
+        releaseKey(msg.getNoteNumber(), mpe.noteChannel(msg));
     }
     else if (msg.isAftertouch())
     {
@@ -369,6 +416,14 @@ void BellRoomSynth::handleMidiMessage(const juce::MidiMessage& msg, const Sample
                 if (v.isActive())
                     v.setModWheel(modWheel);
             }
+        }
+        else if (cc == kAsWrittenController)
+        {
+            asWritten = val >= 64;
+        }
+        else if (cc == 121) // Reset All Controllers
+        {
+            asWritten = false;
         }
         else if (cc == 64) // Sustain Pedal
         {
@@ -408,6 +463,8 @@ void BellRoomSynth::handleGuiEvent(const GuiMidiEvent& ev, const SampleBank& ban
         case GuiMidiEvent::NoteOn:      startBellNote(ev.midiNote, ev.velocity, std::clamp(ev.bellIndex, 0, params.getBellCount() - 1), 0, bank, params); break;
         case GuiMidiEvent::ShakeStrike: triggerManualShake(ev.bellIndex, ev.midiNote, ev.velocity, bank, params); break;
         case GuiMidiEvent::NoteOff:     stopBellNote(ev.midiNote, 0); break;
+        case GuiMidiEvent::KeyOn:       pressKey(std::clamp(ev.midiNote, 0, 127), ev.velocity, 0, bank, params); break;
+        case GuiMidiEvent::KeyOff:      releaseKey(std::clamp(ev.midiNote, 0, 127), 0); break;
         default: break;
     }
 }
@@ -428,6 +485,11 @@ void BellRoomSynth::process(const BellOutputs& outputs, int numSamples, const ju
         ringingTenor = params.ringTenor;
         ringer.setKeyHeld(false);
     }
+    strokes.clear();
+    eventAt = 0;
+    if (wasPlaying && !clock.playing)
+        asWritten = false; // the controller at the end of the take may never have been reached
+    wasPlaying = clock.playing;
     ringer.beginBlock(params, clock.bpm, clock.playing, clock.hasPosition, clock.quarterNotes);
 
     // 1) Drain GUI events from lock-free FIFO
@@ -441,6 +503,7 @@ void BellRoomSynth::process(const BellOutputs& outputs, int numSamples, const ju
         for (int i = 0; i < n2; ++i)
             handleGuiEvent(guiEventBuffer[s2 + i], bank, params);
         guiFifo.finishedRead(n1 + n2);
+        logReleases();
     }
 
     std::array<uint32_t, 16> blockStrikes {};
@@ -466,7 +529,7 @@ void BellRoomSynth::process(const BellOutputs& outputs, int numSamples, const ju
             const size_t out = outputs.left[pair] != nullptr ? pair : 0;
             v.renderNextBlock(outputs.left[out] + startSample, outputs.right[out] + startSample, sliceLen,
                               bank, params, clock.bpm,
-                              strikes, lastVel, energy, held);
+                              strikes, lastVel, energy, held, strokes, startSample);
 
             ringingBells |= 1u << bIdx;
             blockStrikes[bIdx] += strikes;
@@ -485,6 +548,7 @@ void BellRoomSynth::process(const BellOutputs& outputs, int numSamples, const ju
             ChangeRinger::Blow blow;
             const int length = ringer.advance(sliceLen, blow);
             renderVoices(startSample, length);
+            eventAt = startSample + length;
             if (blow.sounds)
                 ringBell(blow, bank, params);
             startSample += length;
@@ -502,7 +566,9 @@ void BellRoomSynth::process(const BellOutputs& outputs, int numSamples, const ju
             renderSlice(cursor, eventPos - cursor);
             cursor = eventPos;
         }
+        eventAt = eventPos;
         handleMidiMessage(metadata.getMessage(), bank, params);
+        logReleases();
     }
     if (cursor < numSamples)
         renderSlice(cursor, numSamples - cursor);
@@ -563,6 +629,7 @@ void BellRoomSynth::process(const BellOutputs& outputs, int numSamples, const ju
     telemetry.modWheel.store(modWheel, std::memory_order_relaxed);
     telemetry.maxPolyAT.store(maxAT, std::memory_order_relaxed);
     telemetry.activeVoices.store(activeCount, std::memory_order_relaxed);
+    telemetry.asWritten.store(asWritten, std::memory_order_relaxed);
     telemetry.technique.store(technique, std::memory_order_relaxed);
     telemetry.ringingRow.store(ringer.getRow(), std::memory_order_relaxed);
     telemetry.ringingRowNumber.store(ringer.getRowNumber(), std::memory_order_relaxed);

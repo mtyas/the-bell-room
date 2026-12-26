@@ -5,6 +5,9 @@ import { clamp } from './controls.js';
 const gold = '#d3b06a', goldSoft = 'rgba(211, 176, 106, 0.16)', green = '#83b49d', greenSoft = 'rgba(131, 180, 157, 0.14)';
 const grid = 'rgba(236, 229, 214, 0.07)', faint = '#7f8c83', ink = '#d9d3c4';
 const font = u => `${1.05 * u}px "Segoe UI", system-ui, -apple-system, sans-serif`;
+// What each clapper adds at the front, as in Striker.h: how long it touches the metal and how long its own knock lasts, in seconds
+const clappers = [[0.00085, 0.016], [0.00036, 0.012], [0.0048, 0.026], [0.0018, 0.020], [0.00045, 0.007, 0.017, 0.55], null];
+const impactGain = x => x <= 0.35 ? x : 0.35 + (x - 0.35) * (1 + 2.6 * (x - 0.35));
 const divisions = [1, 1 / 2, 1 / 3, 1 / 4, 1 / 6, 1 / 8];
 
 // Until the plugin sends its own: handbell brass
@@ -246,8 +249,8 @@ export function setUpPictures({ state, controls }) {
   // ================================================================ How the sound rises and dies away
   const from = 0.0005, to = 14;
   const ring = makePicture($('ringPicture'), {
-    tip: 'How one strike rises and dies away, from half a millisecond to 14 seconds. Drag the grips for the attack and the two decays.',
-    ids: ['attack_ms', 'sample_decay', 'modal_decay'],
+    tip: 'How one strike rises and dies away, from half a millisecond to 14 seconds. Drag the grips for the attack, the impact and the two decays.',
+    ids: ['attack_ms', 'clapper_level', 'sample_decay', 'modal_decay'],
     animated: () => live.sounding,
     draw(g, w, h, u, now) {
       const left = 0.8 * u, right = w - 0.8 * u, top = 2.4 * u, bottom = h - 2 * u;
@@ -302,10 +305,38 @@ export function setUpPictures({ state, controls }) {
           g.fill();
         }
       }
+      // The clapper's own knock
+      const clapper = clappers[choice('clapper_type')];
+      if (clapper) {
+        const [contact, length, hopAt, hop] = clapper, height = impactGain(v('clapper_level') / 100) / impactGain(1);
+        const knock = t => t < 0 ? 0 : height * Math.min(1, t / contact) * Math.exp(-3 * Math.max(0, t - contact) / length);
+        g.beginPath();
+        for (let x = left; x <= right; x += 1.5) {
+          const t = T(x), y = Y(knock(t) + (hopAt ? hop * knock(t - hopAt) + hop * hop * knock(t - hopAt * (1 + hop)) : 0));
+          x === left ? g.moveTo(x, y) : g.lineTo(x, y);
+        }
+        g.strokeStyle = ink;
+        g.lineWidth = 0.17 * u;
+        g.stroke();
+        g.lineTo(right, bottom);
+        g.lineTo(left, bottom);
+        g.fillStyle = 'rgba(236, 229, 214, 0.1)';
+        g.fill();
+        grips.push({
+          x: X(contact), y: Y(height), colour: ink, ids: ['clapper_level'],
+          drag(_, y) {
+            const gain = clamp((bottom - y) / (bottom - top), 0, 1) * impactGain(1);
+            // The other way round through impactGain
+            const over = gain - 0.35;
+            set('clapper_level', 100 * (over <= 0 ? gain : 0.35 + (Math.sqrt(1 + 4 * 2.6 * over) - 1) / (2 * 2.6)));
+          }
+        });
+      }
       g.textAlign = 'right';
       write(g, 'Bell model', right, 1.4 * u, 'right', green);
       if (mix > 0.004) write(g, 'Recordings', right - g.measureText('Bell model').width - 1.4 * u, 1.4 * u, 'right', gold);
       write(g, 'Attack', left, 1.4 * u);
+      if (clapper) write(g, 'Impact', left + g.measureText('Attack').width + 1.4 * u, 1.4 * u, 'left', ink);
       return grips;
     }
   });
@@ -403,25 +434,27 @@ export function setUpPictures({ state, controls }) {
   /** In decibels */
   function filterGain(hertz, cutoff) {
     const mode = choice('filter_mode');
-    if (mode === 3) {
-      const corner = Math.min(8000, cutoff), r = hertz / corner, bias = clamp((v('filter_cutoff') - 4000) / 14000, -0.6, 0.6);
-      // in + (in - low) * bias - low * bias * 0.35, with low the output of a one-pole filter
-      const re = 1 / (1 + r * r), im = -r / (1 + r * r), k = -1.35 * bias;
-      return 20 * Math.log10(Math.max(1e-4, Math.hypot(1 + bias + k * re, k * im)));
-    }
     const q = 0.65 + v('filter_res') / 100 * 5, r = hertz / cutoff, bottom = Math.hypot(1 - r * r, r / q);
     const top = mode === 0 ? 1 : mode === 1 ? r : r * r;
     return 20 * Math.log10(Math.max(1e-4, top / bottom));
   }
   const effectiveCutoff = () => clamp(v('filter_cutoff') * (1 + v('filter_vel') / 100 * live.velocity * 1.4), 80, 21600);
+  /** How far it leans, up above the cutoff and down below it: as getTiltDecibels in the engine */
+  const lean = velocity => clamp(v('filter_tilt') * 0.15 + v('filter_vel') / 100 * (velocity - 0.6) * 10, -18, 18);
+  function tiltGain(hertz, decibels) {
+    const up = Math.pow(10, decibels / 20), r = hertz / Math.min(21600, v('filter_cutoff') * up), k = 1 / up - up;
+    return 20 * Math.log10(Math.hypot(up + k / (1 + r * r), k * r / (1 + r * r)));
+  }
 
   const filter = makePicture($('filterPicture'), {
     tip: 'The filter. Drag the grip sideways for the cutoff and up for the resonance. The green curve is where the last strike opened it.',
     ids: ['filter_cutoff', 'filter_res'],
     draw(g, w, h, u) {
+      const tilt = choice('filter_mode') === 3;
       const left = 0.4 * u, right = w - 0.4 * u, top = 0.8 * u, bottom = h - 2 * u;
       const X = f => left + (right - left) * Math.log(f / 100) / Math.log(210), F = x => 100 * Math.pow(210, clamp((x - left) / (right - left), 0, 1));
-      const Y = db => top + (bottom - top) * clamp((18 - db) / 48, 0, 1);
+      const [highest, range] = tilt ? [20, 40] : [18, 48];
+      const Y = db => top + (bottom - top) * clamp((highest - db) / range, 0, 1);
       g.font = font(u);
       g.lineWidth = 1;
       g.strokeStyle = grid;
@@ -429,28 +462,44 @@ export function setUpPictures({ state, controls }) {
         line(g, X(f), top, X(f), bottom);
         write(g, text, X(f), h - 0.6 * u, f === 20000 ? 'right' : 'center');
       }
-      for (const db of [0, -12, -24]) line(g, left, Y(db), right, Y(db));
-      const curve = (cutoff, colour, fill, width) => {
+      for (const db of tilt ? [12, 0, -12] : [0, -12, -24]) line(g, left, Y(db), right, Y(db));
+      /** Filled down to "floor" */
+      const curve = (gain, colour, fill, width, floor = bottom) => {
         g.beginPath();
-        for (let x = left; x <= right; x += 2) x === left ? g.moveTo(x, Y(filterGain(F(x), cutoff))) : g.lineTo(x, Y(filterGain(F(x), cutoff)));
+        for (let x = left; x <= right; x += 2) x === left ? g.moveTo(x, Y(gain(F(x)))) : g.lineTo(x, Y(gain(F(x))));
         g.strokeStyle = colour;
         g.lineWidth = width * u;
         g.stroke();
         if (!fill) return;
-        g.lineTo(right, bottom);
-        g.lineTo(left, bottom);
+        g.lineTo(right, floor);
+        g.lineTo(left, floor);
         g.fillStyle = fill;
         g.fill();
       };
-      if (v('filter_vel') > 0.5) curve(effectiveCutoff(), green, null, 0.13);
-      curve(v('filter_cutoff'), gold, goldSoft, 0.19);
-      const cutoff = v('filter_cutoff'), tilt = choice('filter_mode') === 3;
-      const atCutoff = 20 * Math.log10(0.65 + v('filter_res') / 20);
+      const cutoff = v('filter_cutoff');
+      if (tilt) {
+        // A seesaw around the cutoff
+        const usual = lean(0.6);
+        if (v('filter_vel') > 0.5) curve(f => tiltGain(f, lean(live.velocity)), green, null, 0.13);
+        curve(f => tiltGain(f, usual), gold, goldSoft, 0.19, Y(0));
+        const turn = (y, side) => set('filter_tilt', side * (highest - range * (y - top) / (bottom - top)) / 0.15);
+        const low = tiltGain(100, usual), high = tiltGain(21000, usual), sign = db => `${db > 0 ? '+' : ''}${db.toFixed(1).replace(/^-0\.0$/, '0.0')} dB`;
+        write(g, sign(low), left + 1.6 * u, Y(0) + (low < 0 ? -0.8 : 1.7) * u);
+        write(g, sign(high), right - 1.6 * u, Y(0) + (high < 0 ? -0.8 : 1.7) * u, 'right');
+        const help = 'Drag the middle sideways for the cutoff, and either end up or down for the tilt. The green curve is the last strike.';
+        return [
+          { x: X(cutoff), y: Y(0), ids: ['filter_cutoff'], help, drag: x => set('filter_cutoff', F(x)) },
+          { x: right - 0.7 * u, y: Y(high), ids: ['filter_tilt'], help, drag: (_, y) => turn(y, 1) },
+          { x: left + 0.7 * u, y: Y(low), ids: ['filter_tilt'], help, drag: (_, y) => turn(y, -1) }
+        ];
+      }
+      if (v('filter_vel') > 0.5) curve(f => filterGain(f, effectiveCutoff()), green, null, 0.13);
+      curve(f => filterGain(f, cutoff), gold, goldSoft, 0.19);
       return [{
-        x: X(cutoff), y: Y(tilt ? filterGain(cutoff, cutoff) : atCutoff), ids: tilt ? ['filter_cutoff'] : ['filter_res', 'filter_cutoff'],
+        x: X(cutoff), y: Y(20 * Math.log10(0.65 + v('filter_res') / 20)), ids: ['filter_res', 'filter_cutoff'],
         drag(x, y) {
           set('filter_cutoff', F(x));
-          if (!tilt) set('filter_res', (Math.pow(10, (18 - 48 * (y - top) / (bottom - top)) / 20) - 0.65) * 20);
+          set('filter_res', (Math.pow(10, (18 - 48 * (y - top) / (bottom - top)) / 20) - 0.65) * 20);
         }
       }];
     }
@@ -461,7 +510,7 @@ export function setUpPictures({ state, controls }) {
   let corner = null;
   const roomPicture = makePicture($('roomPicture'), {
     tip: 'The room from above. Drag the microphones anywhere, the corner for the size of the room, and the strip on the right for their height.',
-    ids: ['mic_distance', 'mic_pan', 'mic_height', 'reverb_size'],
+    ids: ['mic_distance', 'mic_far', 'mic_pan', 'mic_height', 'reverb_size'],
     draw(g, w, h, u) {
       const strip = 5.6 * u, areaW = w - strip - 1.6 * u, areaH = h - 3.2 * u;
       const size = v('reverb_size') / 100, wide = 5 + 13 * size, deep = 6.5 + 15.5 * size, high = 3.2 + 7.8 * size;
@@ -483,7 +532,7 @@ export function setUpPictures({ state, controls }) {
       g.strokeRect(x0, y0, rw, rh);
 
       const halfW = wide / 2 - 0.35;
-      const mic = [clamp(v('mic_pan') * halfW, -halfW, halfW), clamp(1 + v('mic_distance'), 1.65, deep - 0.35)];
+      const mic = [clamp(v('mic_pan') * halfW, -halfW, halfW), clamp(1 + v('mic_distance') + v('mic_far'), 1.65, deep - 0.35)];
       const [bx, by] = M(0, 1), [mx, my] = M(...mic);
       g.strokeStyle = 'rgba(131, 180, 157, 0.3)';
       g.lineWidth = 1;
@@ -532,8 +581,15 @@ export function setUpPictures({ state, controls }) {
       write(g, 'height', sx, h - 0.5 * u, 'center');
       return [
         {
-          x: mx, y: my, ids: ['mic_pan', 'mic_distance'],
-          drag(x, y) { set('mic_pan', (x - cx) / scale / halfW); set('mic_distance', (y - y0) / scale - 1); }
+          // The distance goes on where its first control ends, at 6 metres
+          x: mx, y: my, ids: ['mic_pan', 'mic_far', 'mic_distance'],
+          wheel: e => (e.deltaY < 0 ? v('mic_distance') >= 6 : v('mic_far') > 0) ? 'mic_far' : 'mic_distance',
+          drag(x, y) {
+            const metres = clamp((y - y0) / scale - 1, 0.2, deep - 1.35);
+            set('mic_pan', (x - cx) / scale / halfW);
+            set('mic_distance', Math.min(6, metres));
+            set('mic_far', Math.max(0, metres - 6));
+          }
         },
         { x: sx, y: yh, ids: ['mic_height'], drag: (_, y) => set('mic_height', 0.3 + clamp((sBottom - y) / (sBottom - sTop), 0, 1) * 3.2) },
         {
@@ -547,7 +603,7 @@ export function setUpPictures({ state, controls }) {
 
   const uses = [
     [shake, /^(shake_|technique|hand_damp)/], [partials, /^(partial_|material|bell_set|inharm|tierce|hum|bright|modal|hf_)/],
-    [ring, /^(attack|sample_|modal|clapper_type|bell_set)/], [swing, /^(doppler|technique)/], [filter, /^filter/], [roomPicture, /^(mic_|room_|reverb_size)/]
+    [ring, /^(attack|sample_|modal|clapper_|bell_set)/], [swing, /^(doppler|technique)/], [filter, /^filter/], [roomPicture, /^(mic_|room_|reverb_size)/]
   ];
 
   return {
@@ -566,7 +622,9 @@ export function setUpPictures({ state, controls }) {
       if (moved) controls.touchPictures();
 
       // The rings on the knobs show where the sound really is
-      controls.live('filter_cutoff', sounding && v('filter_vel') > 0.5 ? effectiveCutoff() : null);
+      const opened = sounding && v('filter_vel') > 0.5, tilts = choice('filter_mode') === 3;
+      controls.live('filter_cutoff', opened && !tilts ? effectiveCutoff() : null);
+      controls.live('filter_tilt', opened && tilts ? clamp(lean(live.velocity) / 0.15, -100, 100) : null);
       const pushed = drive() > 0.04 && !choice('shake_sync');
       controls.live('shake_rate', sounding && pushed ? v('shake_rate') * (0.55 + 1.15 * drive() * v('shake_intensity') / 100) : null);
       const turn = swingNow();

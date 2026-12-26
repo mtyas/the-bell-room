@@ -1,5 +1,7 @@
 #include "ABCompareTest.h"
 #include "../Source/PluginProcessor.h"
+#include <atomic>
+#include <thread>
 #include <juce_osc/juce_osc.h>
 #include <iostream>
 #include <set>
@@ -599,12 +601,55 @@ namespace
     }
 }
 
+#include "StrikeTests.h"
+
+namespace
+{
+    // An impulse of your own is swapped (in the window's thread) while the audio thread plays through it
+    void testImpulsesWhilePlaying()
+    {
+        juce::AudioBuffer<float> impulse(2, 600);
+        for (int i = 0; i < 600; ++i)
+            for (int c = 0; c < 2; ++c)
+                impulse.setSample(c, i, std::exp(-0.01f * static_cast<float>(i)) * std::sin(0.3f * static_cast<float>(i + c)));
+        SpaceReverb reverb;
+        reverb.setUserImpulse(impulse, 48000.0);
+        bool finite = true;
+        float loudest = 0.0f;
+        for (int round = 0; round < 4; ++round)
+        {
+            reverb.prepare(48000.0, 64, SpaceReverb::kUserSpace);
+            std::atomic<bool> stop { false };
+            std::thread audio([&]
+            {
+                juce::AudioBuffer<float> in(2, 64);
+                in.clear();
+                in.setSample(0, 0, 0.5f);
+                while (!stop)
+                    if (reverb.process(in.getReadPointer(0), in.getReadPointer(1), 64, SpaceReverb::kUserSpace))
+                    {
+                        const float peak = std::max(std::abs(reverb.getLeft()[10]), std::abs(reverb.getLeft()[40]));
+                        finite = finite && std::isfinite(peak);
+                        loudest = std::max(loudest, peak);
+                    }
+            });
+            const auto until = juce::Time::getMillisecondCounter() + 250;
+            while (juce::Time::getMillisecondCounter() < until)
+                reverb.setUserImpulse(impulse, 48000.0);
+            stop = true;
+            audio.join();
+        }
+        check(finite && loudest > 0.001f && loudest < 10.0f, "an impulse of your own can be swapped while it plays");
+    }
+}
+
 bool runFeatureTests(const juce::String& part)
 {
     const std::pair<const char*, void (*)()> parts[] {
         { "methods", testMethods }, { "ringing", testRinging }, { "techniques", testTechniques }, { "sets", testBellSets },
         { "sympathy", testSympathy }, { "spaces", testSpaces }, { "samples", testUserBells }, { "expression", testExpression },
-        { "outputs", testOutputs }, { "phone", testSensor }, { "projects", testOldProjects }, { "history", testHistory }
+        { "outputs", testOutputs }, { "phone", testSensor }, { "projects", testOldProjects }, { "history", testHistory },
+        { "strikes", testStrikesAndStrokes }, { "impulses", testImpulsesWhilePlaying }
     };
     bool found = false;
     for (const auto& [name, run] : parts)

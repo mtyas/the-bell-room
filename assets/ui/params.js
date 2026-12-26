@@ -40,14 +40,15 @@ export const params = {
   hf_damp: p('High Damp', 0, 100, 45, '%', 0, 1, 'How much sooner the upper partials die away.'),
   pitch_drop: p('Droop', -50, 50, -8, 'ct', 0, 1, 'A bend in pitch at the moment of the strike.'),
 
-  clapper_level: p('Impact', 0, 100, 35, '%', 0, 1, 'The knock of the clapper itself.'),
+  clapper_level: p('Impact', 0, 100, 35, '%', 0, 1, 'How hard the clapper bites: from a soft touch to a sharp edge at the front of the note.'),
   attack_ms: p('Attack', 0.2, 600, 2, 'ms', 1, 0.3, 'How slowly the sound swells in.'),
   jingle_amount: p('Shimmer', 0, 100, 12, '%', 0, 1, 'High, silvery partials above the strike.'),
   sympathy: p('Sympathy', 0, 100, 20, '%', 0, 1, 'The metal of the room ringing along.'),
 
   filter_cutoff: p('Cutoff', 150, 20000, 16000, 'Hz', 0, 0.3, 'Where the filter starts to work.'),
   filter_res: p('Resonance', 0, 90, 10, '%', 0, 1, 'A peak at the cutoff.'),
-  filter_vel: p('Velocity', 0, 100, 35, '%', 0, 1, 'How far a hard strike opens the filter. The fine line shows the last strike.'),
+  filter_tilt: p('Tilt', -100, 100, 30, '%', 0, 1, 'Above zero the highs rise and the lows sink, below zero the other way round. The cutoff is the middle of the seesaw.'),
+  filter_vel: p('Velocity', 0, 100, 35, '%', 0, 1, 'How far a hard strike opens the filter, or tips the tilt. The green line shows the last strike.'),
   saturation: p('Drive', 0, 100, 10, '%', 0, 1, 'Warm brass overtones.'),
   stereo_width: p('Width', 0, 150, 100, '%', 0, 1, 'How wide the bells stand across the table.'),
 
@@ -63,6 +64,7 @@ export const params = {
   doppler_mix: p('Pitch ↔ Level', -100, 100, 0, '%', 0, 1, 'Left: the swing bends the pitch. Right: it moves the loudness.'),
 
   mic_distance: p('Mic Distance', 0.2, 6, 1.35, 'm', 2, 0.6, 'How far the microphones stand from the bells.'),
+  mic_far: p('Beyond 6 m', 0, 15, 0, 'm', 1, 0.6, 'How much farther than 6 metres the microphones go, as far as the room allows.'),
   mic_pan: p('Mic Side', -1, 1, 0, '', 2, 1, 'Left or right of the table.'),
   mic_height: p('Mic Height', 0.3, 3.5, 1.5, 'm', 2, 1, 'How high the microphones hang.'),
 

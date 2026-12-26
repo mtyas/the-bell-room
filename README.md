@@ -20,6 +20,8 @@
 - **Bell Forge (Deep Sound Designer)**: Interactive 8-band harmonic partial sculptor, 10 bell material geometries, `Inharmonicity`, `Tierce Minor↔Major`, stereo `Eigenmode Warble`, clapper/mallet physics, pitch-locked shimmer, coupled **Swinging-Bell Doppler (Vibrato ↔ Tremolo)**, and a **3D Virtual Microphone & 6-Wall Room Reflections** engine.
 - **Bell Sets & Techniques**: Eight families of bells (handbells, tower bells, carillon, chimes, glasses, sleigh bells, cowbells, temple bowls) and eleven ways to play them, from thumb damp to martellato, with key switches.
 - **Change Ringing**: 22 rounds, hunts and methods on 5 to 12 bells, rung with the host, while keys are held or at once, with the method written out as you listen.
+- **From the Stage to a MIDI Track**: Record the bells you shake with the mouse and drag them to your DAW, stroke by stroke, or send them out as MIDI while you play.
+- **78 Presets and a Browser**: Categories, favourites, last used, search, descriptions, and your own presets.
 - **Your Own Sounds**: Load bell recordings and impulse responses; they are saved in the project.
 - **Tuning & Expression**: MPE, Scala files, MTS-ESP, OSC phone shaking, and separate outputs for each bell.
 - **Edit in the Pictures**: Drag the partials, the ring-down, the shaking, the swing, the filter and the room, and watch what a sounding bell does to them. Every knob has a real value you can type, fine steps with Shift and a double-click reset. The window can be resized, and its size and page are kept in the project.
@@ -31,6 +33,9 @@
 
 ### Bell Forge — Sound Design Studio & Virtual Mic Room
 ![The Bell Room — Bell Forge](docs/screenshots/bell-forge.png)
+
+### Preset Browser
+![The Bell Room — Preset browser](docs/screenshots/presets.png)
 
 ### Tower — Bell Sets, Techniques & Change Ringing
 ![The Bell Room — Tower](docs/screenshots/tower.png)
@@ -62,7 +67,7 @@ Pre-built binaries for **Windows (x64)** and **macOS (Universal arm64 + x86_64)*
 
 ## Documentation
 
-Read the full [**User Guide**](docs/USER_GUIDE.md) for detailed explanations of every parameter, shaking mode, Doppler motion control, Virtual Microphone placement, and the 18 factory presets.
+Read the full [**User Guide**](docs/USER_GUIDE.md) for detailed explanations of every parameter, shaking mode, Doppler motion control, Virtual Microphone placement, and the 78 factory presets.
 
 ---
 

@@ -23,7 +23,9 @@ struct GuiMidiEvent
         NoteOn = 0,
         ShakeStrike = 1,
         NoteOff = 2,
-        Panic = 3
+        Panic = 3,
+        KeyOn = 4, // on the keyboard under the Forge and the Tower: the same as a key of the player's own
+        KeyOff = 5
     };
     Type type = NoteOn;
     int bellIndex = 0;
@@ -53,6 +55,7 @@ struct UITelemetry
     std::atomic<int>   technique { 0 };
     std::atomic<int>   lastBell { 0 };
     std::atomic<float> bpm { 120.0f };
+    std::atomic<bool>  asWritten { false };
 };
 
 struct HostClock
@@ -61,6 +64,7 @@ struct HostClock
     bool playing = false;
     bool hasPosition = false;
     double quarterNotes = 0.0;
+    double barStart = 0.0;
 };
 
 /** Where the bells go: the main stereo pair, then the extra pairs that the host has switched on */
@@ -101,6 +105,10 @@ public:
     std::atomic<bool> mpeEnabled { false };
     std::atomic<float> mpeBendRange { 48.0f }, bendRange { 2.0f };
     NoteTuning tuning;
+    /** The strokes of the last block */
+    StrokeLog& getStrokes() noexcept { return strokes; }
+    /** The notes that come in hold every stroke already */
+    bool playsAsWritten() const noexcept { return asWritten; }
     const ChangeRinger& getRinger() const noexcept { return ringer; }
 
     // Test helper accessors
@@ -112,6 +120,9 @@ private:
     void handleGuiEvent(const GuiMidiEvent& ev, const SampleBank& bank, const ParamSnapshot& params) noexcept;
     void startBellNote(int midiNote, float velocity, int bellIdx, int channel,
                        const SampleBank& bank, const ParamSnapshot& params) noexcept;
+    void pressKey(int midiNote, float velocity, int channel, const SampleBank& bank, const ParamSnapshot& params) noexcept;
+    void releaseKey(int midiNote, int channel) noexcept;
+    void logReleases() noexcept;
     void ringBell(const ChangeRinger::Blow& blow, const SampleBank& bank, const ParamSnapshot& params) noexcept;
     void showStrike(int bellIdx, int midiNote, float velocity) noexcept;
     void updateBend(ModalBellVoice& v) noexcept;
@@ -142,6 +153,10 @@ private:
     int ringingTenor = 60;
     int technique = 0, lastTechniqueParam = 0;
     bool panicked = false;
+
+    StrokeLog strokes;
+    int eventAt = 0; // where in the block the event being handled falls
+    bool asWritten = false, wasPlaying = false;
 
     juce::AbstractFifo guiFifo { kFifoCapacity };
     std::array<GuiMidiEvent, kFifoCapacity> guiEventBuffer {};

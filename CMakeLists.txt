@@ -4,7 +4,7 @@ if(APPLE)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS deployment target")
 endif()
 
-project(BellRoomPlugin VERSION 1.1.0 LANGUAGES C CXX)
+project(BellRoomPlugin VERSION 1.2.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -93,7 +93,7 @@ juce_add_plugin(BellRoomPlugin
     PLUGIN_CODE Blrm
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
-    NEEDS_MIDI_OUTPUT FALSE
+    NEEDS_MIDI_OUTPUT TRUE
     IS_MIDI_EFFECT FALSE
     EDITOR_WANTS_KEYBOARD_FOCUS TRUE
     COPY_PLUGIN_AFTER_BUILD FALSE
@@ -103,6 +103,12 @@ juce_add_plugin(BellRoomPlugin
 
 target_sources(BellRoomPlugin PRIVATE
     Source/Parameters.h
+    Source/Striker.h
+    Source/StrokeLog.h
+    Source/StrokeRecorder.h
+    Source/PresetLibrary.h
+    Source/ImpulseHandover.h
+    Source/NewPresets.h
     Source/Presets.h
     Source/SampleBank.h
     Source/SampleBank.cpp
@@ -210,3 +216,8 @@ target_link_libraries(BellRoomTests PRIVATE
     $<$<BOOL:${WIN32}>:juce::juce_webview2>
     juce::juce_recommended_config_flags
 )
+
+# Windows gives a program 1 MB of stack, macOS and Linux 8 MB. The tests keep whole plugins there
+if(MSVC)
+    target_link_options(BellRoomTests PRIVATE /STACK:8388608)
+endif()

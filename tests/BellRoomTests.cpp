@@ -198,7 +198,7 @@ int main(int argc, char** argv)
     {
         BellRoomAudioProcessor proc;
         const int nPresets = proc.getNumPrograms();
-        require(nPresets == 24, "24 factory presets available");
+        require(nPresets == 78, "78 factory presets available");
 
         for (int p = 0; p < nPresets; ++p)
         {

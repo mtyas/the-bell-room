@@ -137,7 +137,7 @@ void RoomReverb::processBlock(float* left, float* right, int numSamples, const P
 
     // Virtual stereo mic pair placement
     const float micX = std::clamp(params.micPan * (halfW - 0.35f), -halfW + 0.35f, halfW - 0.35f);
-    const float micY = std::clamp(sourcePos.y + params.micDistance, 1.65f, roomD - 0.35f);
+    const float micY = std::clamp(sourcePos.y + params.micDistance + params.micFar, 1.65f, roomD - 0.35f);
     const float micZ = std::clamp(params.micHeight, 0.30f, roomH - 0.25f);
 
     const auto micCfg = static_cast<MicConfig>(params.micConfig);
@@ -168,7 +168,8 @@ void RoomReverb::processBlock(float* left, float* right, int numSamples, const P
 
     // Direct sound level & panning ILD from mic position
     const float avgDist = 0.5f * (distDirL + distDirR);
-    const float distAtten = std::clamp(1.08f / (0.85f + 0.28f * avgDist), 0.38f, 1.08f);
+    const float faintest = 0.38f - 0.24f * std::min(1.0f, params.micFar / 4.0f); // it goes on fading beyond 6 m
+    const float distAtten = std::clamp(1.08f / (0.85f + 0.28f * avgDist), faintest, 1.08f);
     // Relative ILD when mic is off-axis left/right
     const float panAngleBias = std::clamp(-micX / std::max(0.6f, avgDist), -0.85f, 0.85f);
     const float directGainL = distAtten * std::clamp(1.0f - 0.38f * panAngleBias, 0.52f, 1.32f);
