@@ -107,6 +107,7 @@ target_sources(BellRoomPlugin PRIVATE
     Source/StrokeLog.h
     Source/StrokeRecorder.h
     Source/PresetLibrary.h
+    Source/ImpulseHandover.h
     Source/NewPresets.h
     Source/Presets.h
     Source/SampleBank.h
