@@ -340,7 +340,7 @@ export function makeControls({ state, invokeNative, setParam }) {
     canvas.addEventListener('wheel', e => {
       e.preventDefault();
       const grip = under(e);
-      if (grip) wheel(grip.wheel || grip.ids[grip.ids.length - 1], e);
+      if (grip) wheel(grip.wheel?.(e) || grip.ids[grip.ids.length - 1], e);
     }, { passive: false });
     canvas.addEventListener('contextmenu', e => paramMenu(under(e)?.ids || ids, () => canvas)(e));
     addTip(canvas, () => {

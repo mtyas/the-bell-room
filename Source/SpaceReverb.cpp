@@ -75,15 +75,15 @@ void SpaceReverb::load(int space)
     if (space >= 1 && space < kUserSpace)
     {
         constexpr double rate = 48000.0;
-        convolution.loadImpulseResponse(makeImpulse(space, rate), rate, juce::dsp::Convolution::Stereo::yes,
-                                        juce::dsp::Convolution::Trim::no, juce::dsp::Convolution::Normalise::yes);
+        handover.offer(makeImpulse(space, rate), rate, juce::dsp::Convolution::Stereo::yes,
+                       juce::dsp::Convolution::Trim::no, juce::dsp::Convolution::Normalise::yes);
     }
     else if (space == kUserSpace && hasUserImpulse())
     {
         juce::AudioBuffer<float> copy(userImpulse);
-        convolution.loadImpulseResponse(std::move(copy), userRate,
-                                        userImpulse.getNumChannels() > 1 ? juce::dsp::Convolution::Stereo::yes : juce::dsp::Convolution::Stereo::no,
-                                        juce::dsp::Convolution::Trim::yes, juce::dsp::Convolution::Normalise::yes);
+        handover.offer(std::move(copy), userRate,
+                       userImpulse.getNumChannels() > 1 ? juce::dsp::Convolution::Stereo::yes : juce::dsp::Convolution::Stereo::no,
+                       juce::dsp::Convolution::Trim::yes, juce::dsp::Convolution::Normalise::yes);
     }
     else
     {
@@ -99,6 +99,7 @@ void SpaceReverb::prepare(double sampleRate, int maxBlockSize, int space)
     // An impulse response that is loaded before prepare() is ready when it returns
     if (loaded.load() != space)
         load(space);
+    handover.loadInto(convolution);
     convolution.prepare({ sampleRate, static_cast<juce::uint32>(wet.getNumSamples()), 2 });
     last = 0;
 }
@@ -126,6 +127,7 @@ void SpaceReverb::clearUserImpulse()
 
 bool SpaceReverb::process(const float* left, const float* right, int numSamples, int space) noexcept
 {
+    handover.loadInto(convolution);
     if (space == 0 || loaded.load(std::memory_order_relaxed) == 0)
     {
         last = 0;

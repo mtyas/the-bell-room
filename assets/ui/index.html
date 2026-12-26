@@ -15,8 +15,9 @@
     </nav>
     <div class="presets">
       <button id="prevPreset" class="btn square" aria-label="Previous preset"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M12.500 5l-5 5 5 5"/></svg></button>
-      <select id="presetSelect" aria-label="Preset"></select>
+      <button id="presetBtn" class="btn preset-button" aria-label="Choose a preset"><span id="presetName"></span></button>
       <button id="nextPreset" class="btn square" aria-label="Next preset"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M7.500 5l5 5-5 5"/></svg></button>
+      <button id="savePresetBtn" class="btn square" aria-label="Save as a preset of your own"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.500v9M6.500 9.500L10 13l3.500-3.500M4 16.500h12"/></svg></button>
       <button id="randomBellBtn" class="btn">Random bell</button>
     </div>
     <div class="tools">
@@ -45,9 +46,17 @@
           <span class="live-pill" id="modPill">Mod wheel <i class="bar"><i id="modBar"></i></i></span>
           <span class="live-pill" id="atPill">Aftertouch <i class="bar"><i id="atBar"></i></i></span>
           <span class="live-pill">Voices <b id="voiceCount">0</b></span>
+          <span class="live-pill" id="tuningReadout"></span>
         </div>
       </div>
-      <div class="stage-bottom"><span>Grab a bell and shake it &nbsp;·&nbsp; drag the room to look around &nbsp;·&nbsp; scroll to zoom</span><span id="tuningReadout"></span></div>
+      <div class="stage-bottom"><span>Grab a bell and shake it &nbsp;·&nbsp; drag the room to look around &nbsp;·&nbsp; scroll to zoom</span>
+        <div class="stage-tools">
+          <span id="takeMessage" class="note message" role="status"></span>
+          <span class="live-pill" id="writtenPill" hidden>Playing a take</span>
+          <div id="takeTools" class="take" hidden><span id="takeInfo" class="live-pill"></span><button id="dragTake" class="btn drag">Drag to a track</button><button id="saveTake" class="btn">Save…</button><button id="clearTake" class="btn">Clear</button></div>
+          <button id="recordBtn" class="btn toggle record"><i></i><span>Record</span></button>
+          <button id="midiOut" class="btn toggle">MIDI out</button>
+        </div></div>
     </div>
     <section class="dock">
       <div class="dock-choices">
@@ -84,7 +93,7 @@
         <div class="knobs "><div class="knob-slot" data-param="doppler_amount"></div><div class="knob-slot" data-param="doppler_rate"></div><div class="knob-slot" data-param="doppler_mix"></div></div></section>
       <section class="card c-filter"><header><h2>Tone</h2><div id="filterMode" class="seg"><button data-val="0">Low</button><button data-val="1">Band</button><button data-val="2">High</button><button data-val="3">Tilt</button></div></header>
         <canvas id="filterPicture" class="picture grow"></canvas>
-        <div class="knobs "><div class="knob-slot" data-param="filter_cutoff"></div><div class="knob-slot" data-param="filter_res"></div><div class="knob-slot" data-param="filter_vel"></div><div class="knob-slot" data-param="saturation"></div><div class="knob-slot" data-param="stereo_width"></div></div></section>
+        <div class="knobs "><div class="knob-slot" data-param="filter_cutoff"></div><div id="resonanceKnob"><div class="knob-slot" data-param="filter_res"></div></div><div id="tiltKnob"><div class="knob-slot" data-param="filter_tilt"></div></div><div class="knob-slot" data-param="filter_vel"></div><div class="knob-slot" data-param="saturation"></div><div class="knob-slot" data-param="stereo_width"></div></div></section>
       <section class="card c-room"><header><h2>Room and microphones</h2><span id="spaceName" class="note"></span></header>
         <div class="room">
           <canvas id="roomPicture" class="picture"></canvas>
@@ -124,6 +133,21 @@
           <button id="separateToggle" class="btn toggle">Split outputs</button><span>Each bell to an output pair that you switch on in your DAW</span>
           <button id="lowPowerToggle" class="btn toggle">Low-power 3D</button><span>Fewer frames and no shadows, for busy projects</span>
         </div></section>
+    </div>
+  </main>
+
+  <main id="pagePresets" class="page">
+    <div class="browser">
+      <nav id="presetSections" class="sections" aria-label="Categories"></nav>
+      <section class="card">
+        <header><input id="presetSearch" class="text" type="search" placeholder="Search names, categories and descriptions" aria-label="Search" spellcheck="false" autocomplete="off"><button id="randomPresetBtn" class="btn">Random preset</button><button id="closePresets" class="btn">Close</button></header>
+        <div id="presetList" class="preset-list" role="listbox" aria-label="Presets"></div>
+        <footer>
+          <div id="presetAsk" class="save-line" hidden></div>
+          <div id="presetSave" class="save-line"><input id="saveName" class="text" placeholder="Name of your sound" aria-label="Name" maxlength="80" autocomplete="off" spellcheck="false"><input id="saveCategory" class="text" list="presetCategories" placeholder="Category" aria-label="Category" maxlength="80" autocomplete="off" spellcheck="false"><datalist id="presetCategories"></datalist><input id="saveNote" class="text wide" placeholder="Description" aria-label="Description" maxlength="200" autocomplete="off"><button id="saveBtn" class="btn">Save preset</button></div>
+          <span id="presetMessage" class="note" role="status"></span>
+        </footer>
+      </section>
     </div>
   </main>
 

@@ -25,7 +25,7 @@ BellRoomAudioProcessor::BellRoomAudioProcessor()
         bell = std::clamp(bell, 0, 15);
         triggerGuiShake(bell, notes[static_cast<size_t>(bell)], velocity);
     };
-    history.getProgram = [this] { return getCurrentProgram(); };
+    history.getProgram = [this] { return currentProgram.load(std::memory_order_relaxed); };
     history.setProgram = [this](int index) { currentProgram.store(index, std::memory_order_relaxed); };
     startTimerHz(12);
 }
@@ -33,6 +33,7 @@ BellRoomAudioProcessor::BellRoomAudioProcessor()
 void BellRoomAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
     synth.prepare(sampleRate);
+    recorder.prepare(sampleRate);
     roomReverb.prepare(sampleRate);
     spaceReverb.prepare(sampleRate, samplesPerBlock, paramPointers.read().space);
 }
@@ -59,7 +60,10 @@ void BellRoomAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
     buffer.clear();
     const int numSamples = buffer.getNumSamples();
     if (numSamples <= 0)
+    {
+        midiMessages.clear();
         return;
+    }
 
     HostClock clock;
     if (auto* playHead = getPlayHead())
@@ -73,6 +77,7 @@ void BellRoomAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
             {
                 clock.hasPosition = true;
                 clock.quarterNotes = *ppq;
+                clock.barStart = pos->getPpqPositionOfLastBarStart().orFallback(std::floor(*ppq / 4.0) * 4.0);
             }
         }
     }
@@ -98,9 +103,17 @@ void BellRoomAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce
     float* left = outputs.left[0];
     float* right = outputs.right[0];
     if (left == nullptr)
+    {
+        midiMessages.clear();
         return;
+    }
 
     synth.process(outputs, numSamples, midiMessages, sampleBank, params, clock);
+
+    // The notes that came in stay here. Out go the strokes that sounded, if they are wanted
+    midiMessages.clear();
+    recorder.process(synth.getStrokes(), numSamples, { clock.bpm, clock.playing && clock.hasPosition, clock.quarterNotes, clock.barStart },
+                     sendsMidi.load(std::memory_order_relaxed) ? &midiMessages : nullptr);
     if (synth.takePanic())
         roomReverb.reset();
 
@@ -132,9 +145,35 @@ int BellRoomAudioProcessor::getNumPrograms()
     return static_cast<int>(getFactoryPresets().size());
 }
 
+int BellRoomAudioProcessor::getCurrentProgram()
+{
+    // The host only knows the factory presets
+    const int program = currentProgram.load(std::memory_order_relaxed);
+    return program < getNumPrograms() ? program : 0;
+}
+
 void BellRoomAudioProcessor::setCurrentProgram(int index)
 {
     applyPreset(index);
+}
+
+juce::String BellRoomAudioProcessor::getCurrentPresetId() const
+{
+    const int program = currentProgram.load(std::memory_order_relaxed), factory = static_cast<int>(getFactoryPresets().size());
+    const juce::ScopedLock lock(ownIdLock);
+    return program < factory ? juce::String(program) : ownIds[program - factory];
+}
+
+void BellRoomAudioProcessor::nameCurrentPreset(const juce::String& id)
+{
+    if (!PresetLibrary::isOwn(id))
+    {
+        currentProgram.store(std::clamp(id.getIntValue(), 0, getNumPrograms() - 1), std::memory_order_relaxed);
+        return;
+    }
+    const juce::ScopedLock lock(ownIdLock);
+    ownIds.addIfNotAlreadyThere(id);
+    currentProgram.store(getNumPrograms() + ownIds.indexOf(id), std::memory_order_relaxed);
 }
 
 const juce::String BellRoomAudioProcessor::getProgramName(int index)
@@ -158,28 +197,75 @@ void BellRoomAudioProcessor::setParamPlainValue(const char* paramID, float plain
     }
 }
 
+namespace
+{
+    /** The player's stage, which no preset touches */
+    bool belongsToStage(const juce::String& id)
+    {
+        return id == ParamIDs::bellCount || id == ParamIDs::lighting || id == ParamIDs::voiceLimit
+               || id == ParamIDs::tuningMode || id == ParamIDs::techniqueKeys;
+    }
+    /** Left alone by presets that say nothing about it */
+    bool isOptional(const juce::String& id) { return id == ParamIDs::baseOctave || id.startsWith("ring_"); }
+}
+
 void BellRoomAudioProcessor::applyPreset(int index)
 {
     const auto& presets = getFactoryPresets();
-    if (presets.empty())
-        return;
+    std::map<juce::String, float> values;
+    index = std::clamp(index, 0, static_cast<int>(presets.size()) - 1);
+    for (const auto& [id, value] : presets[static_cast<size_t>(index)].values)
+        values[id] = value;
 
     const EditHistory::Scope step(history);
-    const int safeIdx = std::clamp(index, 0, static_cast<int>(presets.size()) - 1);
-    currentProgram.store(safeIdx, std::memory_order_relaxed);
+    applyValues(values);
+    currentProgram.store(index, std::memory_order_relaxed);
+}
 
-    // Reset non-stage parameters to defaults so extreme settings from a previous preset do not bleed through
+bool BellRoomAudioProcessor::loadPreset(const juce::String& id)
+{
+    if (!PresetLibrary::isOwn(id))
+    {
+        applyPreset(id.getIntValue());
+        return true;
+    }
+    const auto sound = library.read(id);
+    if (!sound)
+        return false;
+    const EditHistory::Scope step(history);
+    applyValues(sound->values);
+    nameCurrentPreset(id);
+    return true;
+}
+
+PresetLibrary::Sound BellRoomAudioProcessor::captureSound() const
+{
+    PresetLibrary::Sound sound;
+    for (auto* p : getParameters())
+        if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*>(p))
+            if (!belongsToStage(ranged->paramID))
+                sound.values[ranged->paramID] = ranged->convertFrom0to1(ranged->getValue());
+    return sound;
+}
+
+void BellRoomAudioProcessor::applyValues(const std::map<juce::String, float>& values)
+{
+    const EditHistory::Scope step(history);
+
+    // What the last preset brought along (a ringing method, an octave) goes with it. What the player set stays
+    const int last = currentProgram.load(std::memory_order_relaxed);
+    const auto& presets = getFactoryPresets();
+    const bool lastWasOwn = last >= static_cast<int>(presets.size());
+    auto broughtByLast = [&](const juce::String& id) { return lastWasOwn || presets[static_cast<size_t>(last)].values.count(id.toStdString()) > 0; };
+
+    // Reset the rest so that extreme settings from a previous preset do not bleed through
     for (auto* p : getParameters())
     {
         if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*>(p))
         {
             const auto& id = ranged->paramID;
-            if (id == ParamIDs::bellCount || id == ParamIDs::lighting ||
-                id == ParamIDs::voiceLimit || id == ParamIDs::tuningMode ||
-                id == ParamIDs::baseOctave || id == ParamIDs::techniqueKeys || id.startsWith("ring_"))
-            {
+            if (belongsToStage(id) || (isOptional(id) && !broughtByLast(id)) || values.count(id) > 0)
                 continue;
-            }
             const float defNorm = ranged->getDefaultValue();
             if (std::abs(ranged->getValue() - defNorm) > 1e-4f)
             {
@@ -190,10 +276,9 @@ void BellRoomAudioProcessor::applyPreset(int index)
             }
         }
     }
-
-    const auto& entry = presets[static_cast<size_t>(safeIdx)];
-    for (const auto& [paramId, val] : entry.values)
-        setParamPlainValue(paramId.c_str(), val);
+    for (const auto& [id, value] : values)
+        if (!belongsToStage(id))
+            setParamPlainValue(id.toRawUTF8(), value);
 }
 
 void BellRoomAudioProcessor::randomizeBellForge()
@@ -228,7 +313,9 @@ void BellRoomAudioProcessor::randomizeBellForge()
     setParamPlainValue(ParamIDs::sympathy, rf(10.0f, 60.0f));
 
     setParamPlainValue(ParamIDs::filterMode, static_cast<float>(ri(0, 3) == 3 ? 3 : 0));
-    setParamPlainValue(ParamIDs::filterCutoff, rf(5500.0f, 19500.0f));
+    const bool tilts = apvts.getRawParameterValue(ParamIDs::filterMode)->load() > 2.5f;
+    setParamPlainValue(ParamIDs::filterCutoff, tilts ? rf(400.0f, 3000.0f) : rf(5500.0f, 19500.0f));
+    setParamPlainValue(ParamIDs::filterTilt, rf(-50.0f, 60.0f));
     setParamPlainValue(ParamIDs::saturation, rf(0.0f, 32.0f));
     setParamPlainValue(ParamIDs::stereoWidth, rf(80.0f, 135.0f));
     setParamPlainValue(ParamIDs::reverbMix, rf(24.0f, 60.0f));
@@ -250,6 +337,11 @@ void BellRoomAudioProcessor::triggerGuiShake(int bellIndex, int midiNote, float 
 void BellRoomAudioProcessor::triggerGuiNoteOff(int bellIndex, int midiNote)
 {
     synth.pushGuiEvent({ GuiMidiEvent::NoteOff, bellIndex, midiNote, 0.0f });
+}
+
+void BellRoomAudioProcessor::triggerKey(int midiNote, float velocity)
+{
+    synth.pushGuiEvent({ velocity > 0.0f ? GuiMidiEvent::KeyOn : GuiMidiEvent::KeyOff, 0, midiNote, velocity });
 }
 
 void BellRoomAudioProcessor::triggerPanic()
@@ -355,6 +447,7 @@ juce::var BellRoomAudioProcessor::getSettings() const
     o->setProperty("tuning", synth.tuning.toText());
     o->setProperty("lowPower3D", lowPower3D);
     o->setProperty("separateOutputs", separateOutputs.load());
+    o->setProperty("midiOut", sendsMidi.load());
     o->setProperty("sensorPort", sensor.getPort());
     return juce::var(o);
 }
@@ -371,6 +464,7 @@ void BellRoomAudioProcessor::setSettings(const juce::var& s)
     synth.bendRange = static_cast<float>(number("bendRange", 2.0, 0.0, 24.0));
     lowPower3D = static_cast<bool>(s.getProperty("lowPower3D", false));
     separateOutputs = static_cast<bool>(s.getProperty("separateOutputs", false));
+    sendsMidi = static_cast<bool>(s.getProperty("midiOut", false));
     synth.tuning.fromText(s["tuning"].toString());
     if (s.hasProperty("sensorPort"))
         sensor.listen(static_cast<int>(number("sensorPort", 0.0, 0.0, 65535.0)));
@@ -380,7 +474,9 @@ void BellRoomAudioProcessor::setSettings(const juce::var& s)
 void BellRoomAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
-    state.setProperty("currentProgram", currentProgram.load(std::memory_order_relaxed), nullptr);
+    const auto preset = getCurrentPresetId();
+    state.setProperty("currentProgram", PresetLibrary::isOwn(preset) ? 0 : preset.getIntValue(), nullptr);
+    state.setProperty("ownPreset", PresetLibrary::isOwn(preset) ? preset : juce::String(), nullptr);
     // The phone's port isn't saved: a project shouldn't start listening to the network by itself
     auto settings = getSettings();
     settings.getDynamicObject()->removeProperty("sensorPort");
@@ -405,7 +501,9 @@ void BellRoomAudioProcessor::setStateInformation(const void* data, int sizeInByt
     {
         auto tree = juce::ValueTree::fromXml(*xmlState);
         if (tree.hasProperty("currentProgram"))
-            currentProgram.store(static_cast<int>(tree.getProperty("currentProgram")), std::memory_order_relaxed);
+            nameCurrentPreset(tree["currentProgram"].toString());
+        if (PresetLibrary::isOwn(tree["ownPreset"].toString()))
+            nameCurrentPreset(tree["ownPreset"].toString());
 
         windowState.width = static_cast<int>(tree.getProperty("windowWidth", 1220));
         windowState.height = static_cast<int>(tree.getProperty("windowHeight", 780));
@@ -414,6 +512,19 @@ void BellRoomAudioProcessor::setStateInformation(const void* data, int sizeInByt
         const auto audio = tree.getChildWithName("UserAudio").createCopy();
         tree.removeChild(tree.getChildWithName("UserAudio"), nullptr);
         const auto settings = juce::JSON::parse(tree["settings"].toString());
+
+        // Up to version 1.1 the cutoff set how far the tilt leaned. This keeps the sound of those projects
+        auto saved = [&tree](const char* id) { return tree.getChildWithProperty("id", id); };
+        if (!saved(ParamIDs::filterTilt).isValid() && static_cast<int>(saved(ParamIDs::filterMode).getProperty("value", 0)) == static_cast<int>(FilterMode::Tilt))
+        {
+            const double cutoff = saved(ParamIDs::filterCutoff).getProperty("value", 16000.0);
+            const double bias = std::clamp((cutoff - 4000.0) / 14000.0, -0.6, 0.6);
+            const double up = std::sqrt((1.0 + bias) / (1.0 - 0.35 * bias));
+            tree.appendChild({ "PARAM", { { "id", ParamIDs::filterTilt }, { "value", 20.0 * std::log10(up) / 15.0 * 100.0 } } }, nullptr);
+            saved(ParamIDs::filterCutoff).setProperty("value", std::min(8000.0, cutoff) / up, nullptr);
+            if (auto velocity = saved(ParamIDs::filterVel); velocity.isValid())
+                velocity.setProperty("value", 0.0, nullptr);
+        }
 
         // A parameter that the project was saved without gets its default: it didn't exist yet
         for (auto* p : getParameters())

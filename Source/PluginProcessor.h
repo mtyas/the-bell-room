@@ -2,6 +2,7 @@
 
 #include "Parameters.h"
 #include "Presets.h"
+#include "PresetLibrary.h"
 #include "ABCompare.h"
 #include "EditHistory.h"
 #include "SampleBank.h"
@@ -10,6 +11,7 @@
 #include "SpaceReverb.h"
 #include "ShakeSensor.h"
 #include "Handoff.h"
+#include "StrokeRecorder.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <atomic>
 
@@ -34,12 +36,12 @@ public:
 
     const juce::String getName() const override { return "The Bell Room"; }
     bool acceptsMidi() const override { return true; }
-    bool producesMidi() const override { return false; }
+    bool producesMidi() const override { return true; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 10.0; }
 
     int getNumPrograms() override;
-    int getCurrentProgram() override { return currentProgram.load(std::memory_order_relaxed); }
+    int getCurrentProgram() override;
     void setCurrentProgram(int index) override;
     const juce::String getProgramName(int index) override;
     void changeProgramName(int, const juce::String&) override {}
@@ -52,10 +54,22 @@ public:
     const SampleBank& getSampleBank() const noexcept { return sampleBank; }
 
     void applyPreset(int index);
+
+    // ---- The preset browser. Message thread
+    PresetLibrary& getPresetLibrary() noexcept { return library; }
+    /** A factory preset or one of the player's own */
+    bool loadPreset(const juce::String& id);
+    juce::String getCurrentPresetId() const;
+    /** The sound as it is, without what belongs to the stage: the number of bells, the light and the voices */
+    PresetLibrary::Sound captureSound() const;
+    /** The preset that is shown, without changing the sound */
+    void nameCurrentPreset(const juce::String& id);
+
     void randomizeBellForge();
     void triggerGuiNoteOn(int bellIndex, int midiNote, float velocity);
     void triggerGuiShake(int bellIndex, int midiNote, float velocity);
     void triggerGuiNoteOff(int bellIndex, int midiNote);
+    void triggerKey(int midiNote, float velocity); // velocity 0 lets it go
     void triggerPanic();
 
     // ---- Message thread
@@ -87,12 +101,16 @@ public:
     };
     WindowState windowState;
 
+    /** Everything that is struck, as notes */
+    StrokeRecorder& getRecorder() noexcept { return recorder; }
+
     /** Takes a new choice of space to the reverb. Runs by itself a few times a second */
     void updateSpace();
 
 private:
-    void timerCallback() override { updateSpace(); }
+    void timerCallback() override { updateSpace(); recorder.collect(); }
     void publishUserBells();
+    void applyValues(const std::map<juce::String, float>& values);
     void setParamPlainValue(const char* paramID, float plainValue);
 
     juce::AudioProcessorValueTreeState apvts;
@@ -101,7 +119,10 @@ private:
     BellRoomSynth synth;
     RoomReverb roomReverb;
     SpaceReverb spaceReverb;
-    std::atomic<int> currentProgram { 0 };
+    PresetLibrary library;
+    std::atomic<int> currentProgram { 0 };  // a factory preset, or beyond them one of ownIds
+    juce::StringArray ownIds;               // every own preset that was loaded since the start: the history counts on their numbers
+    juce::CriticalSection ownIdLock;
     EditHistory history { apvts };
     ABCompare abCompare { *this, {} };
 
@@ -111,6 +132,8 @@ private:
     juce::ValueTree savedUserAudio { "UserAudio" };
     juce::CriticalSection savedLock;
     ShakeSensor sensor;
+    StrokeRecorder recorder;
+    std::atomic<bool> sendsMidi { false };
     bool lowPower3D = false;
     // Off, everything stays in the main pair, even in hosts that switch every output on
     std::atomic<bool> separateOutputs { false };

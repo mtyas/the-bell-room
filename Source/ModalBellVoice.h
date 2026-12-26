@@ -3,6 +3,8 @@
 #include "BellSets.h"
 #include "SampleBank.h"
 #include "ShakingEngine.h"
+#include "Striker.h"
+#include "StrokeLog.h"
 #include <juce_dsp/juce_dsp.h>
 #include <array>
 #include <cstdint>
@@ -32,7 +34,7 @@ public:
     void startNote(int midiNoteNumber, float targetFrequencyHz, float velocity,
                    int visualBellIdx, uint64_t ageCounter,
                    const SampleBank& bank, const ParamSnapshot& params,
-                   Technique howToPlay = Technique::Ring, bool rungByMethod = false) noexcept;
+                   Technique howToPlay = Technique::Ring, bool rungByMethod = false, bool asWritten = false) noexcept;
 
     void triggerStrike(float velocity, const SampleBank& bank, const ParamSnapshot& params, bool isInitial) noexcept;
 
@@ -43,7 +45,13 @@ public:
     void setModWheel(float value) noexcept { shaker.setModWheel(value); }
     void setPitchBendSemitones(float semitones) noexcept { pitchBendSemis = semitones; }
     /** The parameters as this note hears them */
-    ParamSnapshot shape(const ParamSnapshot& params) const noexcept { return shapeForNote(params, midiNote, technique, rungByMethod); }
+    ParamSnapshot shape(const ParamSnapshot& params) const noexcept
+    {
+        auto shaped = shapeForNote(params, midiNote, technique, rungByMethod);
+        if (asWritten)
+            shaped.shakeSource = static_cast<int>(ShakeSource::SingleStrike);
+        return shaped;
+    }
     /** The samples are about to be replaced */
     void dropSamples() noexcept { for (auto& slot : sampleSlots) slot = SampleSlot{}; }
 
@@ -51,12 +59,28 @@ public:
     int getChannel() const noexcept { return channel; }
     bool isRungByMethod() const noexcept { return rungByMethod; }
     void letGo() noexcept { shaker.noteOff(false); }
+    bool isHeld() const noexcept { return shaker.isNoteHeldOrSustained(); }
+    bool isAsWritten() const noexcept { return asWritten; }
+    /** True once after the hand or the pedal has let go */
+    bool takeRelease() noexcept
+    {
+        const bool held = active && !rungByMethod && isHeld();
+        return std::exchange(wasHeld, held) && !held;
+    }
+    /** Struck again by the same key: the bell goes on ringing */
+    void strikeAgain(float velocity, uint32_t seed, const SampleBank& bank, const ParamSnapshot& params) noexcept
+    {
+        shaker.noteOn(velocity, seed);
+        triggerStrike(velocity, bank, params, false);
+    }
+    /** Not damped by the hand yet */
+    bool ringsFreely() const noexcept { return handDampEnv > 0.95f; }
 
     // Renders stereo audio into outL/outR (additive) and reports whether voice remains active
     bool renderNextBlock(float* outL, float* outR, int numSamples,
                          const SampleBank& bank, const ParamSnapshot& params, double hostBpm,
                          uint32_t& outStrikeIncrements, float& outLastStrikeVel,
-                         float& outShakeEnergy, bool& outHeld) noexcept;
+                         float& outShakeEnergy, bool& outHeld, StrokeLog& log, int logOffset) noexcept;
 
     bool isActive() const noexcept { return active; }
     int getMidiNote() const noexcept { return midiNote; }
@@ -92,6 +116,7 @@ private:
         float decayStep = 0.9999f;
         float ratio = 1.0f;
         float amp = 0.0f;
+        float owed = 0.0f; // how far a ringing partial still has to move to the level it was given since, as a logarithm
         bool enabled = false;
 
         // Fast-decaying bell-metal transient sparkle layer (keeps strike crisp and unified!)
@@ -113,7 +138,8 @@ private:
     };
 
     float nextUnitRand() noexcept;
-    void setupPartials(const ParamSnapshot& params, float velocity) noexcept;
+    void setupPartials(const ParamSnapshot& params, float velocity, bool ringing) noexcept;
+    void pushKnock(const StrikerSpec& striker, float level) noexcept;
     void exciteModal(float velocity, const ParamSnapshot& params, bool isInitial) noexcept;
     void triggerExciter(float velocity, const ParamSnapshot& params, bool isInitial) noexcept;
 
@@ -126,11 +152,18 @@ private:
     float pitchBendSemis = 0.0f;
     float currentVelocity = 0.8f;
     Technique technique = Technique::Ring;
-    bool rungByMethod = false;
+    bool rungByMethod = false, asWritten = false; // as written: every stroke has a note of its own, so none are added
+    bool wasHeld = false;
     int channel = 0; // MIDI channel with MPE on, otherwise 0
 
-    // The padded table under a martellato
-    float thumpEnv = 0.0f, thumpDecay = 0.99f, thumpPhase = 0.0f, thumpStep = 0.0f, thumpNoise = 0.0f;
+    // The knock of the clapper itself, and the padded table under a martellato
+    KnockBank<StrikerSpec::kKnocks> knock;
+    KnockBank<3> table;
+    int samplesToBounce = 0, bouncesLeft = 0, bounceGap = 0;
+    float bounceLevel = 0.0f;
+
+    // How the striker colours the recordings
+    float shelfLow = 0.0f, shelfGain = 1.0f, onsetGain = 0.0f, onsetDecay = 0.99f;
 
     // Echo: the ringing bell is touched to the table again and again
     double samplesToTouch = 0.0;
@@ -159,18 +192,9 @@ private:
     float pitchDroopEnv = 0.0f;
     float pitchDroopCoeff = 0.999f;
 
-    // Subtle integrated clapper contact body
-    bool clapperActive = false;
-    bool clapperIsBowed = false;
-    float clapperTime = 0.0f;
-    float clapperTau = 0.002f;
-    float clapperGain = 0.0f;
-    float clapperNoiseGain = 0.0f;
-    float clapBandF = 0.1f;
-    float clapBandQ = 0.4f;
-    float clapIc1 = 0.0f;
-    float clapIc2 = 0.0f;
-    float clapMode1Re = 0.0f, clapMode1Im = 0.0f, clapMode1Cos = 1.0f, clapMode1Sin = 0.0f, clapMode1Decay = 0.99f;
+    // The breath of the bow
+    bool bowActive = false;
+    float bowTime = 0.0f, bowTau = 0.002f, bowGain = 0.0f, bowBandF = 0.1f, bowBandQ = 0.4f, bowIc1 = 0.0f, bowIc2 = 0.0f;
 
     // Pitch-locked harmonic shimmer (replaces detached jingle beeps)
     std::array<ShimmerMode, kNumShimmerModes> shimmerModes;
@@ -187,7 +211,7 @@ private:
 
     // Per-voice filter & stereo pan
     juce::dsp::StateVariableTPTFilter<float> svfFilter;
-    float tiltLp = 0.0f;
+    float tiltLowL = 0.0f, tiltLowR = 0.0f;
     float basePan = 0.0f;
     float currentPanSwing = 0.0f;
     float strikePanJitter = 0.0f;
@@ -204,6 +228,8 @@ private:
     float cachedHfDamp = -1.0f;
     float cachedPitchBend = -99.0f;
     int cachedBellSet = -1;
+    float cachedHum = -1.0f, cachedBrightness = -1.0f, firstVelocity = 0.8f;
+    std::array<float, 8> cachedLevels {};
 };
 
 } // namespace BellRoom

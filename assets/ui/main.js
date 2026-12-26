@@ -4,6 +4,8 @@ import { setUpTower } from './tower.js';
 import { params, useRanges, noteName } from './params.js';
 import { makeControls, clamp, rem } from './controls.js';
 import { setUpPictures } from './pictures.js';
+import { setUpPresets } from './presets.js';
+import { setUpRecorder } from './recorder.js';
 
 const $ = id => document.getElementById(id);
 const all = selector => [...document.querySelectorAll(selector)];
@@ -34,7 +36,7 @@ function invokeNative(name, ...args) {
   return promise;
 }
 
-const state = { params: {}, presets: [], currentPreset: 0 };
+const state = { params: {} };
 for (const [id, p] of Object.entries(params)) state.params[id] = p.def;
 for (const id of ['shake_algo', 'shake_sync', 'bell_count', 'lighting', 'sample_bank', 'material_preset', 'tuning_mode', 'clapper_type', 'filter_mode', 'room_surface', 'space', 'bell_set', 'technique', 'technique_keys', 'ring_method', 'ring_sync'])
   state.params[id] = 0;
@@ -49,15 +51,9 @@ function setParam(id, value) {
 const controls = makeControls({ state, invokeNative, setParam });
 const pictures = setUpPictures({ state, controls });
 
-// ---- Which note belongs to which bell, as in BellRoomSynth::mapMidiNoteToBellIndex
+// ---- The bells on the table, as in BellRoomSynth::mapMidiNoteToBellIndex
 const tableNotes = [72, 74, 76, 77, 79, 81, 83, 84, 86, 88, 89, 91, 93, 95, 96, 98];
 const bellCount = () => [8, 12, 16][Math.round(state.params.bell_count ?? 0)] || 8;
-function bellFor(note) {
-  const count = bellCount();
-  if (note === 84) return 7;
-  const degree = [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6][note % 12] + (Math.floor(note / 12) - 6) * 7;
-  return ((degree % count) + count) % count;
-}
 
 // ================================================================ The room
 const bellButtons = Array.from({ length: 16 }, (_, i) => {
@@ -140,22 +136,24 @@ function showMetal() {
 }
 
 // ================================================================ Pages
-const pages = { stage: $('pageStage'), forge: $('pageForge'), tower: $('pageTower'), about: $('pageAbout') };
-let page = 'stage';
+const pages = { stage: $('pageStage'), forge: $('pageForge'), tower: $('pageTower'), presets: $('pagePresets'), about: $('pageAbout') };
+let page = 'stage', pageBefore = 'stage';
 function showPage(which, tell = true) {
   if (!pages[which]) return;
+  if (page !== 'presets') pageBefore = page;
   page = which;
   for (const [name, element] of Object.entries(pages)) element.classList.toggle('active', name === which);
   all('.tabs button').forEach(tab => {
     tab.classList.toggle('active', tab.dataset.page === which);
     tab.setAttribute('aria-selected', String(tab.dataset.page === which));
   });
-  $('keys').classList.toggle('shown', which === 'forge' || which === 'tower');
+  $('keys').classList.toggle('shown', which === 'forge' || which === 'tower' || which === 'presets');
+  $('presetBtn').classList.toggle('active', which === 'presets');
   room?.setVisible(which === 'stage');
   if (which === 'stage') requestAnimationFrame(() => room?.resize());
   controls.touchPictures();
   tower.draw();
-  if (tell) invokeNative('command', 'page', which);
+  if (tell && which !== 'presets') invokeNative('command', 'page', which);
 }
 all('.tabs button').forEach(tab => { tab.onclick = () => showPage(tab.dataset.page); });
 all('[data-url]').forEach(link => {
@@ -188,14 +186,14 @@ function press(e) {
   if (fingers.get(e.pointerId) === note) return;
   lift(e);
   fingers.set(e.pointerId, note);
-  invokeNative('guiNoteOn', bellFor(note), note, isBlack(note) ? 0.4 + 0.6 * y / 0.6 : 0.3 + 0.7 * y);
+  invokeNative('guiKey', note, isBlack(note) ? 0.4 + 0.6 * y / 0.6 : 0.3 + 0.7 * y);
   if (!hasJuce) keys.get(note).classList.add('lit');
 }
 function lift(e) {
   const note = fingers.get(e.pointerId);
   if (note === undefined) return;
   fingers.delete(e.pointerId);
-  invokeNative('guiNoteOff', bellFor(note), note);
+  invokeNative('guiKey', note, 0);
   if (!hasJuce) keys.get(note).classList.remove('lit');
 }
 keyboard.addEventListener('pointerdown', e => { if (e.button === 0) { keyboard.setPointerCapture(e.pointerId); press(e); } });
@@ -225,11 +223,24 @@ controls.addTip($('shakeKey'), () => ({ title: '', text: 'Shakes the C5 bell for
 // ================================================================ Controls
 const tower = setUpTower({ state, invokeNative, controls, showBells: () => showBells(), idle: () => showIdle(), applyAll, setLowPower: on => room?.setLowPower(on) });
 controls.makeKnobs();
+const recorder = setUpRecorder({ invokeNative, controls });
+const presets = setUpPresets({ invokeNative, controls, applyAll, open: () => showPage('presets'), close: () => showPage(pageBefore), isOpen: () => page === 'presets' });
 const rows = {
   shakeSource: 'shake_source', shakeAlgo: 'shake_algo', bellCount: 'bell_count', lighting: 'lighting', sampleBank: 'sample_bank',
   clapperType: 'clapper_type', filterMode: 'filter_mode', technique: 'technique'
 };
 for (const [element, id] of Object.entries(rows)) controls.bindChoice($(element), id);
+// A tilt turns around the middle of the sound, a filter works from its edge: the cutoff goes to where it is of use, and back.
+// Together with the choice itself it is one step to undo
+let edge = 16000;
+$('filterMode').addEventListener('click', e => {
+  const to = Number(e.target.closest('[data-val]')?.dataset.val ?? -1), from = Math.round(state.params.filter_mode ?? 0);
+  if (to < 0 || to === from) return;
+  controls.begin('filter_cutoff');
+  if (to === 3 && state.params.filter_cutoff > 5000) { edge = state.params.filter_cutoff; controls.set('filter_cutoff', 1000); }
+  else if (from === 3 && to === 0 && state.params.filter_cutoff === 1000) controls.set('filter_cutoff', edge);
+}, true);
+$('filterMode').addEventListener('click', () => controls.end('filter_cutoff'));
 const lists = {
   shakeDiv: 'shake_div', materialSelect: 'material_preset', tuningSelect: 'tuning_mode', voiceLimit: 'voice_limit', micConfig: 'mic_config', roomSurface: 'room_surface',
   spaceSelect: 'space', ringMethod: 'ring_method', ringStart: 'ring_start', ringDiv: 'ring_div'
@@ -247,6 +258,7 @@ mixSlider.addEventListener('dblclick', () => controls.change('sample_mix', param
 const tips = {
   shakeSync: 'One stroke for every division of the host’s tempo.', ringSync: 'One bell for every division of the host’s tempo.',
   limiter: 'Glues the bells together and keeps the peaks below full level.', resetCamBtn: 'Back to the first view of the room.', techniqueKeys: 'The keys C0 to A♯0 choose the technique and make no sound.',
+  presetBtn: 'Opens the preset browser.', savePresetBtn: 'Keeps this sound as a preset of your own.', randomPresetBtn: 'Picks one of the presets in this list.',
   randomBellBtn: 'Forges a new bell. Undo brings the old one back.', undoBtn: 'Undo (Ctrl or Cmd + Z)', redoBtn: 'Redo (Ctrl or Cmd + Shift + Z)',
   compareBtn: 'Switches between two versions of the sound. Right-click copies this one to the other.', panicBtn: 'All sound off.',
   sampleMixSlider: 'The balance between the bell model and the recordings. Double-click for the usual value.', mtsToggle: 'Follows an MTS-ESP tuning master when one is running.',
@@ -275,12 +287,13 @@ function showIdle() {
   if (p.warble_depth < 0.1) off('Warble is at zero', 'warble_rate');
   if (technique > 8) off('the technique swings in its own way', 'doppler_rate', 'doppler_mix');
   if (p.doppler_amount < 0.2) off('Swing is at zero', 'doppler_rate', 'doppler_mix');
-  if (c('filter_mode') === 3) off('a tilt has no peak', 'filter_res', 'filter_vel');
   const tail = ['reverb_decay', 'reverb_damp', 'reverb_predelay', 'reverb_shimmer'];
   if (c('space') > 0 && (c('space') < 5 || tower.hasOwnSpace())) off('the recorded space has its own tail', ...tail);
   if (p.reverb_mix < 0.1) off('Room Mix is at zero', ...tail);
   if (!c('ring_method')) off('no method is chosen', 'ring_start', 'ring_gap', 'ring_tenor', 'ring_striking', 'ring_sync', 'ring_div');
   if (c('ring_sync')) off('the bells follow the host', 'ring_gap'); else off('Sync is off', 'ring_div');
+  $('resonanceKnob').hidden = c('filter_mode') === 3;
+  $('tiltKnob').hidden = c('filter_mode') !== 3;
   controls.setIdle(idle);
 }
 
@@ -300,8 +313,7 @@ function sync(id, value, many = false) {
 function applyAll(values) {
   for (const [id, value] of Object.entries(values)) {
     if (id === '_currentPreset') {
-      state.currentPreset = Math.round(value);
-      $('presetSelect').value = String(state.currentPreset);
+      presets.setCurrent(value);
       continue;
     }
     state.params[id] = value;
@@ -329,31 +341,10 @@ window.addEventListener('keydown', e => {
 });
 $('panicBtn').onclick = () => invokeNative('panic');
 
-// ---- Presets
-async function loadPreset(index) {
-  if (!state.presets.length) return;
-  state.currentPreset = (index + state.presets.length) % state.presets.length;
-  $('presetSelect').value = String(state.currentPreset);
-  const values = await invokeNative('loadPreset', state.currentPreset);
-  if (values) applyAll(values);
-}
-$('presetSelect').onchange = () => loadPreset(Number($('presetSelect').value));
-$('prevPreset').onclick = () => loadPreset(state.currentPreset - 1);
-$('nextPreset').onclick = () => loadPreset(state.currentPreset + 1);
 $('randomBellBtn').onclick = async () => {
   const values = await invokeNative('randomizeBell');
   if (values) applyAll(values);
 };
-function showPresets(presets) {
-  state.presets = presets;
-  const groups = new Map();
-  for (const p of presets) {
-    if (!groups.has(p.category)) groups.set(p.category, Object.assign(document.createElement('optgroup'), { label: p.category }));
-    groups.get(p.category).append(new Option(p.name, String(p.index)));
-  }
-  $('presetSelect').replaceChildren(...groups.values());
-}
-
 // ================================================================ What the plugin tells, up to sixty times a second
 const strikes = new Array(16).fill(-1), wasHeld = new Array(16).fill(false);
 let lit = new Set(), soundingUntil = 0, levels = [0, 0];
@@ -380,6 +371,7 @@ function onLive(data) {
 
   room?.syncFromDSP(data.bells.map(([count, held, vel, energy, midi]) => ({ strikes: count, held, vel, energy, midi })));
   tower.live(data);
+  recorder.live(data);
   // The strokes of the picture belong to a key press, so its force stays until the next one
   pictures.live({ strike: struck, note: noteOn, velocity: noteOn ? velocity : 0, sounding: now < soundingUntil, mod: data.modWheel, touch: data.polyAT, bpm: data.bpm });
   $('undoBtn').disabled = !data.canUndo;
@@ -399,7 +391,7 @@ function onLive(data) {
 if (hasJuce) {
   const { backend } = window.__JUCE__;
   backend.addEventListener('dspState', data => { if (data) onLive(data); });
-  backend.addEventListener('extras', extras => { tower.setExtras(extras); showBells(); showIdle(); });
+  backend.addEventListener('extras', extras => { tower.setExtras(extras); recorder.setSettings(extras?.settings); showBells(); showIdle(); });
   backend.addEventListener('paramsSync', values => { if (values) applyAll(values); });
 }
 
@@ -417,10 +409,11 @@ setInterval(() => { if (performance.now() - lastFrame > 250) controls.frame(perf
   const start = await invokeNative('getInitialState');
   useRanges(start?.ranges);
   pictures.setBells(start?.materials, start?.bellSets);
-  showPresets(start?.presets || [{ index: 0, name: 'Classic Bell Room (Vel Shake)', category: 'Handbells' }]);
+  presets.setLibrary(start?.library || { presets: [{ id: '0', name: 'Classic Bell Room (Vel Shake)', category: 'Version 1', note: '' }], favourites: [], recent: [] });
   if (start?.version) $('version').textContent = start.version;
   tower.setExtras(start?.extras);
-  applyAll({ ...state.params, ...(start?.params || {}), _currentPreset: start?.currentPreset || 0 });
+  recorder.setSettings(start?.extras?.settings);
+  applyAll({ ...state.params, ...(start?.params || {}), _currentPreset: start?.currentPreset || '0' });
   const wanted = query.get('page') || start?.page;
   if (wanted && wanted !== 'stage') showPage(wanted, false);
   if (query.get('demo') === '1') demo();
@@ -437,7 +430,7 @@ function demo() {
     energy[0] *= 0.95;
     onLive({
       bells: count.map((c, i) => [c, on && i === 0 ? 1 : 0, 0.8, energy[i], tableNotes[i]]), modWheel: 0, polyAT: 0, voices: on ? 1 : 0,
-      peakL: energy[0] * 0.5, peakR: energy[0] * 0.4, bpm: 120, canUndo: true, canRedo: false, showsB: false, ringBells: '', ringRow: 0
+      peakL: energy[0] * 0.5, peakR: energy[0] * 0.4, bpm: 120, canUndo: true, canRedo: false, showsB: false, ringBells: '', ringRow: 0, take: [false, count[0], t / 60], asWritten: false
     });
   }, 16);
 }
