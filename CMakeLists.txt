@@ -215,3 +215,8 @@ target_link_libraries(BellRoomTests PRIVATE
     $<$<BOOL:${WIN32}>:juce::juce_webview2>
     juce::juce_recommended_config_flags
 )
+
+# Windows gives a program 1 MB of stack, macOS and Linux 8 MB. The tests keep whole plugins there
+if(MSVC)
+    target_link_options(BellRoomTests PRIVATE /STACK:8388608)
+endif()
