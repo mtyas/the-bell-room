@@ -120,6 +120,13 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
+          body: |
+            - **Fixed: a crash** that could happen when the space, or your own impulse, changed while a song was playing. Updating is recommended.
+            - **Strikers with a character of their own**, partials that follow the controls while a bell rings, a real tilt, and microphones that can stand far away.
+            - **Strokes as MIDI**: record the bells you shake and drag them to a track, or send them out while you play.
+            - **54 new presets** (78 in all) and a preset browser with categories, favourites, last used and search.
+
+            Existing projects: strikers, the martellato family and Impact above 35% sound different from 1.1.
           files: |
             artifacts/The-Bell-Room-Windows-x64.zip
             artifacts/The-Bell-Room-macOS-Universal.zip
