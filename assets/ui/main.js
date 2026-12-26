@@ -409,7 +409,7 @@ setInterval(() => { if (performance.now() - lastFrame > 250) controls.frame(perf
   const start = await invokeNative('getInitialState');
   useRanges(start?.ranges);
   pictures.setBells(start?.materials, start?.bellSets);
-  presets.setLibrary(start?.library || await (await fetch('./demo-presets.json').catch(() => null))?.json().catch(() => null) || { presets: [{ id: '0', name: 'Classic Bell Room (Vel Shake)', category: 'Version 1', note: '' }], favourites: [], recent: [] });
+  presets.setLibrary(start?.library || { presets: [{ id: '0', name: 'Classic Bell Room (Vel Shake)', category: 'Version 1', note: '' }], favourites: [], recent: [] });
   if (start?.version) $('version').textContent = start.version;
   tower.setExtras(start?.extras);
   recorder.setSettings(start?.extras?.settings);
